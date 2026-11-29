@@ -64,6 +64,12 @@ public class VaultItem
     /// <summary>When true (implies fill), also activate Next/Submit/Sign-in buttons for multi-step login.</summary>
     public bool AllowAutoLogin { get; set; }
 
+    /// <summary>
+    /// First provider that created this Shared row (KeePass, LastPass, …). Never overwritten on later soft-merges.
+    /// </summary>
+    [MaxLength(50)]
+    public string? OriginProvider { get; set; }
+
     public virtual ICollection<VaultCustomField> CustomFields { get; set; } = new List<VaultCustomField>();
 
     public virtual ICollection<ExternalLink> ExternalLinks { get; set; } = new List<ExternalLink>();

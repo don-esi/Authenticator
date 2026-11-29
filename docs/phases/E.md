@@ -50,7 +50,7 @@ Reuse/extend existing stubs: `AppSettings.WindowDockPosition`, `IsWindowCollapse
 
 ## Phase F install / layout assumptions
 
-- **Shutdown:** `ShutdownMode=OnExplicitShutdown`; real exit via tray **Exit**, Settings **Exit app**, or `App.RequestExit()`. Close (X) collapses to dock handle when docked, else hides to tray when Minimize to tray is on.
+- **Shutdown:** `ShutdownMode=OnExplicitShutdown`; real exit via tray **Exit**, Settings **Exit app**, or `App.RequestExit()`. Close (X): if **Minimize to tray** is off → quit; if on and docked (unpinned) → collapse to dock handle; if on and not docked → hide to tray.
 - **WinForms dual-stack:** `UseWindowsForms` enabled solely for `NotifyIcon`; implicit `System.Windows.Forms` / `System.Drawing` usings removed in the csproj to avoid WPF type clashes.
 - **Tray icon:** interim generated red circle (or process-associated icon). Phase F should ship a real `.ico` via `ApplicationIcon` / MSIX assets.
 - **Hotkey:** fixed **Ctrl+Shift+A** (show/expand only; no clipboard). Toggle in Settings → Desktop.

@@ -39,6 +39,7 @@ public static class DatabaseInitializer
             await EnsureBackupCodeColumnWidthAsync(context);
             await EnsureDockHandleOffsetColumnAsync(context);
             await EnsureVaultItemUrlColumnWidthAsync(context);
+            await EnsureVaultItemOriginProviderColumnAsync(context);
             await EnsureVaultSchemaAsync(context);
 
             // Ensure at least one AppSettings record exists
@@ -130,6 +131,31 @@ public static class DatabaseInitializer
         catch (Exception ex)
         {
             LoggingConfiguration.LogException(ex, "Failed to widen VaultItems.Url column.", nameof(DatabaseInitializer));
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// First-import provenance on Shared vault rows (KeePass / LastPass / …).
+    /// Kept explicit here — do not rely only on VaultMigrationService.
+    /// </summary>
+    private static async Task EnsureVaultItemOriginProviderColumnAsync(AuthenticatorDbContext context)
+    {
+        try
+        {
+            await context.Database.ExecuteSqlRawAsync(
+                """
+                IF OBJECT_ID(N'dbo.VaultItems', N'U') IS NOT NULL
+                   AND COL_LENGTH(N'dbo.VaultItems', N'OriginProvider') IS NULL
+                BEGIN
+                    ALTER TABLE dbo.VaultItems ADD OriginProvider nvarchar(50) NULL;
+                END
+                """);
+            LoggingConfiguration.LogInfo("VaultItems.OriginProvider column ensured.", nameof(DatabaseInitializer));
+        }
+        catch (Exception ex)
+        {
+            LoggingConfiguration.LogException(ex, "Failed to ensure VaultItems.OriginProvider column.", nameof(DatabaseInitializer));
             throw;
         }
     }

@@ -385,19 +385,22 @@ public partial class MainWindow : Window
             return;
 
         e.Cancel = true;
+
+        // Minimize-to-tray off → X always quits (even when docked). Dock collapse /
+        // auto-hide still use CollapseToDockAsync; only the chrome close button exits.
+        if (!_minimizeToTray)
+        {
+            App.Current.RequestExit();
+            return;
+        }
+
         if (IsDocked && !_dockPinned)
         {
             _ = CollapseToDockAsync();
             return;
         }
 
-        if (_minimizeToTray)
-        {
-            Hide();
-            return;
-        }
-
-        App.Current.RequestExit();
+        Hide();
     }
 
     private void Window_Closed(object? sender, EventArgs e)

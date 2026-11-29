@@ -158,20 +158,16 @@ public partial class ConsolidateFieldWindow : Window
                     ? (Brush)FindResource("BrandBlueBrush")
                     : (Brush)FindResource("SecondaryTextBrush")
             });
-            var providers = string.Join(", ",
-                (item.ExternalLinks ?? Array.Empty<ExternalLink>())
-                .Where(l => !string.IsNullOrWhiteSpace(l.Provider) &&
-                            !string.Equals(l.Provider, "Shared", StringComparison.OrdinalIgnoreCase))
-                .Select(l => l.Provider)
-                .Distinct(StringComparer.OrdinalIgnoreCase));
-            if (!string.IsNullOrEmpty(providers))
+            var trail = VaultConsolidateHints.FormatProviderTrail(item);
+            if (!string.IsNullOrEmpty(trail))
             {
                 header.Children.Add(new TextBlock
                 {
-                    Text = providers,
+                    Text = trail,
                     FontSize = 11,
                     Foreground = (Brush)FindResource("SecondaryTextBrush"),
-                    TextTrimming = TextTrimming.CharacterEllipsis
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    ToolTip = trail
                 });
             }
 

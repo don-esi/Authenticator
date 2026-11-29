@@ -99,6 +99,15 @@ public sealed class VaultMergeResult
     public List<string> Messages { get; } = new();
 }
 
+public sealed class VaultDeleteEverywhereResult
+{
+    public bool VaultDeleted { get; set; }
+    public int ProvidersDeleted { get; set; }
+    public int ProvidersFailed { get; set; }
+    public int ProvidersSkipped { get; set; }
+    public List<string> Messages { get; } = new();
+}
+
 public sealed class ConsolidateSuggestGroup
 {
     public string Key { get; init; } = "";
@@ -139,27 +148,81 @@ public static class VaultConsolidateHints
                     !string.Equals(l.Provider, "Shared", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Preferred survivor: most provider links, then newest Updated (else Created).
-    /// Null when fewer than two items or a hard tie on both score legs.
+    /// Provenance trail for UI: origin first, then other linked providers.
+    /// e.g. "KeePass → Shared · LastPass" or "LastPass" when origin unset.
+    /// </summary>
+    public static string FormatProviderTrail(VaultItem item)
+    {
+        var links = (item.ExternalLinks ?? Array.Empty<ExternalLink>())
+            .Where(l => !string.IsNullOrWhiteSpace(l.Provider) &&
+                        !string.Equals(l.Provider, "Shared", StringComparison.OrdinalIgnoreCase))
+            .Select(l => l.Provider.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var origin = string.IsNullOrWhiteSpace(item.OriginProvider) ? null : item.OriginProvider.Trim();
+        if (origin is not null &&
+            !links.Any(p => string.Equals(p, origin, StringComparison.OrdinalIgnoreCase)))
+            links.Insert(0, origin);
+
+        if (links.Count == 0)
+            return origin is null ? "" : $"{origin} → Shared";
+
+        if (origin is null)
+            return string.Join(" · ", links);
+
+        var others = links
+            .Where(p => !string.Equals(p, origin, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        return others.Count == 0
+            ? $"{origin} → Shared"
+            : $"{origin} → Shared · {string.Join(" · ", others)}";
+    }
+
+    /// <summary>
+    /// Pure origin-mirror: only linked to OriginProvider (or no links beyond that),
+    /// used to deprioritize tautological KeePass clones when peers differ.
+    /// </summary>
+    public static bool IsPureOriginMirror(VaultItem item)
+    {
+        var origin = item.OriginProvider?.Trim();
+        if (string.IsNullOrWhiteSpace(origin))
+            return false;
+        var links = (item.ExternalLinks ?? Array.Empty<ExternalLink>())
+            .Where(l => !string.IsNullOrWhiteSpace(l.Provider) &&
+                        !string.Equals(l.Provider, "Shared", StringComparison.OrdinalIgnoreCase))
+            .Select(l => l.Provider.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (links.Count == 0)
+            return true;
+        return links.Count == 1 &&
+               string.Equals(links[0], origin, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Preferred survivor: most provider links, then non-origin-mirrors when peers differ,
+    /// then newest Updated (else Created).
     /// </summary>
     public static VaultItem? SuggestSurvivor(IReadOnlyList<VaultItem> items)
     {
         if (items.Count < 2)
             return null;
 
+        var hasNonMirrorPeer = items.Any(i => !IsPureOriginMirror(i));
         var ranked = items
-            .Select(i => (Item: i, Links: LinkCount(i), Ts: EffectiveTimestampUtc(i) ?? DateTime.MinValue))
+            .Select(i => (
+                Item: i,
+                Links: LinkCount(i),
+                MirrorPenalty: hasNonMirrorPeer && IsPureOriginMirror(i) ? 1 : 0,
+                Ts: EffectiveTimestampUtc(i) ?? DateTime.MinValue))
             .OrderByDescending(t => t.Links)
+            .ThenBy(t => t.MirrorPenalty)
             .ThenByDescending(t => t.Ts)
             .ThenBy(t => t.Item.Title, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var best = ranked[0];
-        var second = ranked[1];
-        if (best.Links == second.Links && best.Ts == second.Ts)
-            return best.Item; // stable pick by title after ties
-
-        return best.Item;
+        return ranked[0].Item;
     }
 
     /// <summary>
@@ -368,7 +431,7 @@ public sealed class VaultImportService
                 }
                 else
                 {
-                    var mismatch = SoftMerge(item, entry, provider.Capabilities.SupportsFavorites);
+                    var mismatch = SoftMerge(item, entry, provider.ProviderId, provider.Capabilities.SupportsFavorites);
                     await _items.SaveAsync(item, ct, touchModifiedAt: false);
                     await UpsertLinkAsync(item.Id, provider.ProviderId, entry.ExternalId, LinkHash(item), mismatch, ct);
                     IndexItem(indexes, item);
@@ -384,7 +447,7 @@ public sealed class VaultImportService
                 // (that overwrote ExternalId and false-flagged password conflicts on clean imports).
                 if (existing is not null && !existing.IsDeleted && !HasProviderLink(existing, provider.ProviderId))
                 {
-                    var mismatch = SoftMerge(existing, entry, provider.Capabilities.SupportsFavorites);
+                    var mismatch = SoftMerge(existing, entry, provider.ProviderId, provider.Capabilities.SupportsFavorites);
                     await _items.SaveAsync(existing, ct, touchModifiedAt: false);
                     await UpsertLinkAsync(vaultId, provider.ProviderId, entry.ExternalId, LinkHash(existing), mismatch, ct);
                     IndexItem(indexes, existing);
@@ -400,7 +463,7 @@ public sealed class VaultImportService
             }
 
             var created = new VaultItem { Id = Guid.NewGuid() };
-            ApplyEntry(created, entry, provider.Capabilities.SupportsFavorites);
+            ApplyEntry(created, entry, provider.ProviderId, provider.Capabilities.SupportsFavorites);
             created.IsDeleted = false;
             await _items.SaveAsync(created, ct, touchModifiedAt: false);
             await UpsertLinkAsync(created.Id, provider.ProviderId, entry.ExternalId, LinkHash(created), mismatch: false, ct);
@@ -464,7 +527,7 @@ public sealed class VaultImportService
                 // Same provider already linked under another origin = distinct store rows; don't collapse.
                 if (existing is not null && !existing.IsDeleted && !HasProviderLink(existing, provider.ProviderId))
                 {
-                    var mismatch = SoftMerge(existing, entry, provider.Capabilities.SupportsFavorites);
+                    var mismatch = SoftMerge(existing, entry, provider.ProviderId, provider.Capabilities.SupportsFavorites);
                     await _items.SaveAsync(existing, ct, touchModifiedAt: false);
                     await UpsertLinkAsync(vaultId, provider.ProviderId, entry.ExternalId, LinkHash(existing), mismatch, ct);
                     IndexItem(indexes, existing);
@@ -485,7 +548,7 @@ public sealed class VaultImportService
             }
 
             var item = new VaultItem { Id = Guid.NewGuid() };
-            ApplyEntry(item, entry, provider.Capabilities.SupportsFavorites);
+            ApplyEntry(item, entry, provider.ProviderId, provider.Capabilities.SupportsFavorites);
             item.IsDeleted = false;
             await _items.SaveAsync(item, ct, touchModifiedAt: false);
             await UpsertLinkAsync(item.Id, provider.ProviderId, entry.ExternalId, LinkHash(item), mismatch: false, ct);
@@ -531,7 +594,7 @@ public sealed class VaultImportService
             if (plain is not null)
                 local.Password = plain;
 
-            var mismatch = SoftMerge(local, entry, provider.Capabilities.SupportsFavorites);
+            var mismatch = SoftMerge(local, entry, provider.ProviderId, provider.Capabilities.SupportsFavorites);
             // Keep origin Created/Updated — do not stamp import/scan time (breaks Diff "newer").
             await _items.SaveAsync(local, ct, touchModifiedAt: false);
 
@@ -584,7 +647,7 @@ public sealed class VaultImportService
         return kept;
     }
 
-    private static void ApplyEntry(VaultItem item, ProviderEntry entry, bool syncFavorites)
+    private static void ApplyEntry(VaultItem item, ProviderEntry entry, string providerId, bool syncFavorites)
     {
         item.Title = entry.Title;
         item.ItemType = entry.ItemType;
@@ -595,7 +658,20 @@ public sealed class VaultImportService
         item.TotpSecret = string.IsNullOrWhiteSpace(entry.Totp) ? item.TotpSecret : entry.Totp;
         if (syncFavorites)
             item.IsFavorite = entry.IsFavorite;
+        EnsureOriginProvider(item, providerId);
         ApplyOriginTimestamps(item, entry, force: true);
+    }
+
+    /// <summary>Set first-import provenance once; never overwrite a later soft-merge.</summary>
+    private static void EnsureOriginProvider(VaultItem item, string providerId)
+    {
+        if (string.IsNullOrWhiteSpace(providerId))
+            return;
+        if (string.Equals(providerId, "Shared", StringComparison.OrdinalIgnoreCase))
+            return;
+        if (!string.IsNullOrWhiteSpace(item.OriginProvider))
+            return;
+        item.OriginProvider = providerId.Trim();
     }
 
     /// <summary>
@@ -609,7 +685,7 @@ public sealed class VaultImportService
     /// <summary>
     /// Soft-merge provider into vault. Returns true when both sides have non-empty differing passwords (Diff needed).
     /// </summary>
-    private static bool SoftMerge(VaultItem vault, ProviderEntry entry, bool syncFavorites)
+    private static bool SoftMerge(VaultItem vault, ProviderEntry entry, string providerId, bool syncFavorites)
     {
         if (string.IsNullOrWhiteSpace(vault.Title))
             vault.Title = entry.Title;
@@ -626,6 +702,8 @@ public sealed class VaultImportService
             vault.ItemType = entry.ItemType;
         if (syncFavorites && !vault.IsFavorite && entry.IsFavorite)
             vault.IsFavorite = true;
+
+        EnsureOriginProvider(vault, providerId);
 
         // Repair import-stamped vault times so Diff "newer" can compare real origin dates.
         ApplyOriginTimestamps(vault, entry, force: false);
@@ -743,7 +821,7 @@ public sealed class VaultImportService
     {
         var item = await _items.GetByIdAsync(itemId, ct)
                    ?? new VaultItem { Id = itemId == Guid.Empty ? Guid.NewGuid() : itemId };
-        SoftMerge(item, remote, syncFavorites: true);
+        SoftMerge(item, remote, providerId, syncFavorites: true);
         // Explicit: adopt provider password even when vault had a different non-empty value.
         item.Password = remote.Password;
         await _items.SaveAsync(item, ct);
@@ -772,6 +850,67 @@ public sealed class VaultImportService
         LoggingConfiguration.LogInfo(
             $"Unlinked {providerId} from vault item {itemId}.",
             nameof(VaultImportService));
+    }
+
+    /// <summary>
+    /// Delete this Shared vault row and every linked provider origin (remote delete when supported).
+    /// Suppresses origins that cannot be deleted so Sync will not resurrect them.
+    /// </summary>
+    public async Task<VaultDeleteEverywhereResult> DeleteEverywhereAsync(
+        Guid itemId,
+        CancellationToken ct = default)
+    {
+        var result = new VaultDeleteEverywhereResult();
+        var item = await _items.GetByIdAsync(itemId, ct)
+                   ?? throw new InvalidOperationException("Vault item not found.");
+        if (item.IsDeleted)
+            throw new InvalidOperationException("Vault item is already deleted.");
+
+        var links = (await GetLinksForItemAsync(itemId, ct))
+            .Where(l => !string.IsNullOrWhiteSpace(l.Provider) &&
+                        !string.Equals(l.Provider, "Shared", StringComparison.OrdinalIgnoreCase) &&
+                        !string.IsNullOrWhiteSpace(l.ExternalId))
+            .ToList();
+
+        foreach (var link in links)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var provider = await ProviderSessionService.Instance.EnsureConnectedAsync(link.Provider, ct);
+                if (!provider.Capabilities.SupportsDelete)
+                {
+                    await SuppressOriginAsync(link.Provider, link.ExternalId, itemId, ct);
+                    result.ProvidersSkipped++;
+                    result.Messages.Add(
+                        $"{provider.DisplayName}: delete not supported — suppressed from re-import.");
+                    continue;
+                }
+
+                await provider.DeleteEntryAsync(link.ExternalId, ct);
+                result.ProvidersDeleted++;
+                result.Messages.Add($"Deleted {provider.DisplayName} origin ({link.ExternalId}).");
+            }
+            catch (Exception ex)
+            {
+                LoggingConfiguration.LogException(ex,
+                    $"DeleteEverywhere {link.Provider}:{link.ExternalId} failed.",
+                    nameof(VaultImportService));
+                await SuppressOriginAsync(link.Provider, link.ExternalId, itemId, ct);
+                result.ProvidersFailed++;
+                result.Messages.Add(
+                    $"{link.Provider}: delete failed ({ex.Message}) — suppressed so Sync won't resurrect.");
+            }
+        }
+
+        await RemoveAllLinksForItemAsync(itemId, ct);
+        await _items.DeleteAsync(itemId, softDelete: true, ct);
+        result.VaultDeleted = true;
+
+        LoggingConfiguration.LogInfo(
+            $"DeleteEverywhere {itemId}: vault soft-deleted; remotes del={result.ProvidersDeleted} fail={result.ProvidersFailed} skip={result.ProvidersSkipped}.",
+            nameof(VaultImportService));
+        return result;
     }
 
     /// <summary>

@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Authenticator.Data.Models;
+using Authenticator.Logging;
 using Authenticator.Services;
 using Authenticator.Services.Providers;
 
@@ -31,6 +32,7 @@ public partial class DiffMatchWindow : Window
     }
 
     private readonly VaultItem _item;
+    private readonly string? _originProvider;
     private readonly List<DiffSource> _sources;
     private readonly VaultImportService _import = new();
     private readonly VaultItemService _vaultItems = new();
@@ -61,6 +63,7 @@ public partial class DiffMatchWindow : Window
         InitializeComponent();
         SyncfusionBootstrap.ApplyTo(this);
         _item = item;
+        _originProvider = string.IsNullOrWhiteSpace(item.OriginProvider) ? null : item.OriginProvider.Trim();
         _sources = BuildSources(item, providerSources);
         TitleText.Text = $"{item.Title} — reconcile ({_sources.Count} sources)";
         foreach (var field in FieldKeys.Where(f => !IsInfoField(f)))
@@ -311,16 +314,20 @@ public partial class DiffMatchWindow : Window
             });
         }
 
-        titleRow.Children.Add(new TextBlock
-        {
-            Text = matchState switch
+        var vaultSubtitle = matchState == SourceMatchState.Vault
+            ? (_originProvider is null
+                ? "Current vault values"
+                : $"from {_originProvider} · current vault values")
+            : matchState switch
             {
-                SourceMatchState.Vault => "Current vault values",
                 SourceMatchState.MatchesVault => "✓ Matches vault",
                 SourceMatchState.Differs => "⚠ Differs from vault",
                 SourceMatchState.Unavailable => "Unavailable — reconnect",
                 _ => ""
-            },
+            };
+        titleRow.Children.Add(new TextBlock
+        {
+            Text = vaultSubtitle,
             FontSize = 12,
             Margin = new Thickness(0, 2, 0, 0),
             Foreground = matchState switch
@@ -328,26 +335,29 @@ public partial class DiffMatchWindow : Window
                 SourceMatchState.MatchesVault => MatchGreenBorder,
                 SourceMatchState.Differs => DiffAmberBorder,
                 _ => (Brush)FindResource("SecondaryTextBrush")
-            }
+            },
+            ToolTip = matchState == SourceMatchState.Vault && _originProvider is not null
+                ? $"Shared row was first derived from {_originProvider}"
+                : null
         });
         chrome.Child = titleRow;
         panel.Children.Add(chrome);
 
         if (!source.Unavailable)
         {
-            var useAll = new Button
+            var matchAll = new Button
             {
-                Content = "Use all fields",
+                Content = "Match all to this entry",
                 FontSize = 12,
                 Padding = new Thickness(8, 4, 8, 4),
                 Style = (Style)FindResource("SecondaryButton"),
                 Tag = source.Id,
-                ToolTip = "Select every field from this source (then Apply)",
-                HorizontalAlignment = HorizontalAlignment.Left
+                ToolTip = "Select every field from this column. Then Apply selections to write Shared (and optionally update linked providers).",
+                HorizontalAlignment = HorizontalAlignment.Stretch
             };
-            AutomationProperties.SetName(useAll, $"Use all fields from {source.DisplayName}");
-            useAll.Click += UseAllFromSource_Click;
-            panel.Children.Add(useAll);
+            AutomationProperties.SetName(matchAll, $"Match all to {source.DisplayName}");
+            matchAll.Click += UseAllFromSource_Click;
+            panel.Children.Add(matchAll);
 
             if (!source.IsVault)
             {
@@ -360,7 +370,7 @@ public partial class DiffMatchWindow : Window
                     Style = (Style)FindResource("TextActionButton"),
                     Tag = source.Id,
                     HorizontalAlignment = HorizontalAlignment.Left,
-                    ToolTip = "Not the same entry — remove this provider link"
+                    ToolTip = "Wrong match — drop this provider link only. Shared and other providers stay."
                 };
                 unlink.Click += (_, _) =>
                 {
@@ -743,6 +753,7 @@ public partial class DiffMatchWindow : Window
     /// <summary>
     /// Source with the latest Updated (else Created). Null when fewer than two dated sources
     /// or a tie for newest.
+    /// Origin provider that still matches vault is excluded — vault is a stamped copy of that store.
     /// </summary>
     private string? FindNewestSourceId()
     {
@@ -753,6 +764,8 @@ public partial class DiffMatchWindow : Window
         foreach (var source in _sources)
         {
             if (source.Unavailable)
+                continue;
+            if (IsOriginMirror(source))
                 continue;
             var utc = EffectiveTimestampUtc(source);
             if (utc is null)
@@ -771,6 +784,19 @@ public partial class DiffMatchWindow : Window
         }
 
         return dated >= 2 ? best?.Id : null;
+    }
+
+    /// <summary>
+    /// True when this provider column is the first-import origin and content still matches vault
+    /// (tautological “newer” vs a stamped Shared copy).
+    /// </summary>
+    private bool IsOriginMirror(DiffSource source)
+    {
+        if (source.IsVault || source.Unavailable || _originProvider is null)
+            return false;
+        if (!string.Equals(source.Id, _originProvider, StringComparison.OrdinalIgnoreCase))
+            return false;
+        return GetSourceMatchState(source) == SourceMatchState.MatchesVault;
     }
 
     private bool IsNewestSource(DiffSource source)
@@ -900,7 +926,7 @@ public partial class DiffMatchWindow : Window
         var name = _sources.FirstOrDefault(s => s.Id == providerId)?.DisplayName ?? providerId;
         if (!AppDialog.Confirm(
                 this,
-                $"Unlink {name} from this vault item?\n\nVault row stays; next Sync can import it separately.",
+                $"Unlink {name} from this vault item?\n\nShared row stays; next Sync can import that provider entry separately.",
                 "Not the same entry",
                 confirmText: "Unlink"))
             return;
@@ -917,12 +943,56 @@ public partial class DiffMatchWindow : Window
         }
     }
 
+    private async void DeleteEverywhere_Click(object sender, RoutedEventArgs e)
+    {
+        var providers = _sources
+            .Where(s => !s.IsVault)
+            .Select(s => s.DisplayName)
+            .ToList();
+        var providerList = providers.Count == 0
+            ? "Shared vault only (no linked providers)."
+            : "Shared + " + string.Join(", ", providers) + ".";
+
+        if (!AppDialog.Confirm(
+                this,
+                $"Delete this entry from all sources?\n\n{providerList}\n\nShared is soft-deleted. Linked origins are deleted remotely when the provider supports it (otherwise suppressed from Sync).",
+                "Delete this entry",
+                confirmText: "Delete everywhere"))
+            return;
+
+        try
+        {
+            var result = await Task.Run(
+                async () => await _import.DeleteEverywhereAsync(_item.Id).ConfigureAwait(false));
+
+            var msg =
+                $"Deleted from Shared." +
+                $"\nProviders: {result.ProvidersDeleted} deleted, {result.ProvidersSkipped} skipped, {result.ProvidersFailed} failed.";
+            if (result.Messages.Count > 0)
+                msg += "\n" + string.Join("\n", result.Messages.Take(8));
+
+            AppDialog.Alert(
+                this,
+                msg,
+                "Delete this entry",
+                result.ProvidersFailed > 0 ? AppDialogKind.Warning : AppDialogKind.Info);
+
+            DialogResult = true;
+            Close();
+        }
+        catch (Exception ex)
+        {
+            LoggingConfiguration.LogException(ex, "DeleteEverywhere from Diff failed.", nameof(DiffMatchWindow));
+            AppDialog.Alert(this, ex.Message, "Delete this entry", AppDialogKind.Warning);
+        }
+    }
+
     private async void Apply_Click(object sender, RoutedEventArgs e)
     {
         var choice = AppDialog.Choose(
             this,
-            "Apply selections to the vault?\n\nUpdate all also pushes the vault values to linked providers.",
-            "Apply to vault",
+            "Apply selected fields to Shared?\n\nUpdate all also pushes those values to every linked provider so sources match.",
+            "Apply selections",
             primaryText: "Update all",
             secondaryText: "Vault only",
             cancelText: "Cancel");

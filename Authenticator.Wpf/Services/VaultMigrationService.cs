@@ -104,7 +104,8 @@ public sealed class VaultMigrationService
                 ModifiedAt datetime2 NULL,
                 LastUsedAt datetime2 NULL,
                 AllowAutoFill bit NOT NULL CONSTRAINT DF_VaultItems_AllowAutoFill DEFAULT 0,
-                AllowAutoLogin bit NOT NULL CONSTRAINT DF_VaultItems_AllowAutoLogin DEFAULT 0
+                AllowAutoLogin bit NOT NULL CONSTRAINT DF_VaultItems_AllowAutoLogin DEFAULT 0,
+                OriginProvider nvarchar(50) NULL
               );
             END
             """, ct);
@@ -159,6 +160,39 @@ public sealed class VaultMigrationService
                AND COL_LENGTH(N'dbo.VaultItems', N'EquivalentDomains') IS NULL
             BEGIN
               ALTER TABLE dbo.VaultItems ADD EquivalentDomains nvarchar(max) NULL;
+            END
+            """, ct);
+
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            IF OBJECT_ID(N'dbo.VaultItems', N'U') IS NOT NULL
+               AND COL_LENGTH(N'dbo.VaultItems', N'OriginProvider') IS NULL
+            BEGIN
+              ALTER TABLE dbo.VaultItems ADD OriginProvider nvarchar(50) NULL;
+            END
+            """, ct);
+
+        // Backfill: single non-Shared ExternalLink → OriginProvider when still null.
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            IF OBJECT_ID(N'dbo.VaultItems', N'U') IS NOT NULL
+               AND OBJECT_ID(N'dbo.ExternalLinks', N'U') IS NOT NULL
+               AND COL_LENGTH(N'dbo.VaultItems', N'OriginProvider') IS NOT NULL
+            BEGIN
+              ;WITH SingleLink AS (
+                SELECT el.ItemId, MIN(el.Provider) AS Provider
+                FROM dbo.ExternalLinks el
+                WHERE el.Provider IS NOT NULL
+                  AND LTRIM(RTRIM(el.Provider)) <> N''
+                  AND LOWER(el.Provider) <> N'shared'
+                GROUP BY el.ItemId
+                HAVING COUNT(*) = 1
+              )
+              UPDATE vi
+              SET OriginProvider = sl.Provider
+              FROM dbo.VaultItems vi
+              INNER JOIN SingleLink sl ON sl.ItemId = vi.Id
+              WHERE vi.OriginProvider IS NULL OR LTRIM(RTRIM(vi.OriginProvider)) = N'';
             END
             """, ct);
 

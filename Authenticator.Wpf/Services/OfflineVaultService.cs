@@ -38,9 +38,62 @@ public sealed class OfflineVaultService
         await EnsureLastUsedAtColumnAsync(db, ct);
         await EnsureAutoFillColumnsAsync(db, ct);
         await EnsureEquivalentDomainsColumnAsync(db, ct);
+        await EnsureOriginProviderColumnAsync(db, ct);
         await EnsureDomainEquivalenceGroupsTableAsync(db, ct);
         await EnsureReconcileHistoryTableAsync(db, ct);
         await EnsureSuppressedExternalOriginsTableAsync(db, ct);
+        await BackfillOriginProviderAsync(db, ct);
+    }
+
+    private static async Task EnsureOriginProviderColumnAsync(OfflineVaultDbContext db, CancellationToken ct)
+    {
+        try
+        {
+            if (await OfflineColumnExistsAsync(db, "VaultItems", "OriginProvider", ct))
+                return;
+            await db.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE VaultItems ADD COLUMN OriginProvider TEXT NULL", ct);
+        }
+        catch (Exception ex)
+        {
+            LoggingConfiguration.LogException(ex, "Failed to ensure offline VaultItems.OriginProvider column.", nameof(OfflineVaultService));
+        }
+    }
+
+    /// <summary>Single non-Shared ExternalLink → OriginProvider when still null.</summary>
+    private static async Task BackfillOriginProviderAsync(OfflineVaultDbContext db, CancellationToken ct)
+    {
+        try
+        {
+            if (!await OfflineColumnExistsAsync(db, "VaultItems", "OriginProvider", ct))
+                return;
+
+            await db.Database.ExecuteSqlRawAsync(
+                """
+                UPDATE VaultItems
+                SET OriginProvider = (
+                  SELECT el.Provider FROM ExternalLinks el
+                  WHERE el.ItemId = VaultItems.Id
+                    AND el.Provider IS NOT NULL
+                    AND TRIM(el.Provider) <> ''
+                    AND LOWER(el.Provider) <> 'shared'
+                  LIMIT 1
+                )
+                WHERE (OriginProvider IS NULL OR TRIM(OriginProvider) = '')
+                  AND (
+                    SELECT COUNT(*) FROM ExternalLinks el
+                    WHERE el.ItemId = VaultItems.Id
+                      AND el.Provider IS NOT NULL
+                      AND TRIM(el.Provider) <> ''
+                      AND LOWER(el.Provider) <> 'shared'
+                  ) = 1
+                """,
+                ct);
+        }
+        catch (Exception ex)
+        {
+            LoggingConfiguration.LogException(ex, "Failed to backfill offline VaultItems.OriginProvider.", nameof(OfflineVaultService));
+        }
     }
 
     private static async Task EnsureSuppressedExternalOriginsTableAsync(OfflineVaultDbContext db, CancellationToken ct)
@@ -597,7 +650,8 @@ public sealed class OfflineVaultService
         ModifiedAt = item.ModifiedAt,
         LastUsedAt = item.LastUsedAt,
         AllowAutoFill = item.AllowAutoFill,
-        AllowAutoLogin = item.AllowAutoLogin
+        AllowAutoLogin = item.AllowAutoLogin,
+        OriginProvider = item.OriginProvider
     };
 
     private sealed class VaultItemDto

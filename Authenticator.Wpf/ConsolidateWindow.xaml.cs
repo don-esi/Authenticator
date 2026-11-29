@@ -29,6 +29,8 @@ public partial class ConsolidateWindow : Window
     private ListSortDirection _sortDir = ListSortDirection.Ascending;
     private List<SelectRow> _selectRows = new();
     private int _loadGeneration;
+    private int _surfaceGeneration;
+    private const int CardBuildBatchSize = 8;
 
     public bool MergedAny => _changedAny;
 
@@ -70,6 +72,7 @@ public partial class ConsolidateWindow : Window
         // LostKeyboardFocus → SaveAsync (or AppDialog) during ShowDialog unwind freezes the UI.
         _closing = true;
         _loadGeneration++;
+        _surfaceGeneration++;
         try
         {
             Keyboard.ClearFocus();
@@ -98,16 +101,33 @@ public partial class ConsolidateWindow : Window
             RebuildProviderFilters();
             var prefs = _uiPrefs.Load();
             SetMode(prefs.ConsolidateMode, persist: false);
-            RebuildSurface();
+            // Let the busy spinner paint before building hundreds of cards on the UI thread.
+            BusyOverlay.UpdateLayout();
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
             if (_closing || gen != _loadGeneration || !IsLoaded)
                 return;
 
-            var groups = VaultImportService.BuildSuggestedGroups(_items);
-            TitleText.Text = groups.Count > 0
-                ? $"Consolidate duplicates ({groups.Sum(g => g.Items.Count)} in {groups.Count} groups)"
+            SetBusy(true, "Building cards…");
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
+            if (_closing || gen != _loadGeneration || !IsLoaded)
+                return;
+
+            var surfaceGen = ++_surfaceGeneration;
+            await RebuildSurfaceAsync(surfaceGen);
+            if (_closing || gen != _loadGeneration || surfaceGen != _surfaceGeneration || !IsLoaded)
+                return;
+
+            // Group counts off UI thread — same work BuildSuggested already did for Suggested mode,
+            // but cheap enough to recompute for the title when Select/Board is active.
+            var groupCount = await Task.Run(() => VaultImportService.BuildSuggestedGroups(_items).Count);
+            if (_closing || gen != _loadGeneration || !IsLoaded)
+                return;
+
+            TitleText.Text = groupCount > 0
+                ? $"Consolidate duplicates ({_items.Count} items · {groupCount} groups)"
                 : "Consolidate duplicates";
-            StatusText.Text = groups.Count > 0
-                ? $"{groups.Count} suggested group(s). Edit fields · drag onto survivor · Delete."
+            StatusText.Text = groupCount > 0
+                ? $"{groupCount} suggested group(s). Edit fields · drag onto survivor · Delete."
                 : "No username+host duplicates — try Board or Select.";
         }
         finally
@@ -162,7 +182,7 @@ public partial class ConsolidateWindow : Window
     private void ProviderFilter_Changed(object sender, RoutedEventArgs e)
     {
         SyncProviderFilterFromChips();
-        RebuildSurface();
+        _ = RebuildSurfaceAsync(++_surfaceGeneration);
     }
 
     private void SyncProviderFilterFromChips()
@@ -339,7 +359,7 @@ public partial class ConsolidateWindow : Window
             : tb == ModeSelect ? VaultConsolidateMode.Select
             : VaultConsolidateMode.Suggested;
         SetMode(mode, persist: true);
-        RebuildSurface();
+        _ = RebuildSurfaceAsync(++_surfaceGeneration);
     }
 
     private void Mode_Unchecked(object sender, RoutedEventArgs e)
@@ -353,7 +373,8 @@ public partial class ConsolidateWindow : Window
         }
     }
 
-    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => RebuildSurface();
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) =>
+        _ = RebuildSurfaceAsync(++_surfaceGeneration);
 
     private List<VaultItem> CurrentFiltered()
     {
@@ -368,15 +389,37 @@ public partial class ConsolidateWindow : Window
         return filtered.ToList();
     }
 
-    private void RebuildSurface()
+    private bool IsSurfaceStale(int gen) =>
+        _closing || !IsLoaded || gen != _surfaceGeneration;
+
+    /// <summary>Yield so SfBusyIndicator / input can pump while cards are created.</summary>
+    private async Task YieldUiAsync()
     {
+        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+        await Task.Delay(1);
+    }
+
+    private async Task RebuildSurfaceAsync(int gen)
+    {
+        if (IsSurfaceStale(gen))
+            return;
+
         var filtered = CurrentFiltered();
         switch (_mode)
         {
-            case VaultConsolidateMode.Suggested: BuildSuggested(filtered); break;
-            case VaultConsolidateMode.Board: BuildBoard(filtered); break;
-            default: BuildSelect(filtered); break;
+            case VaultConsolidateMode.Suggested:
+                await BuildSuggestedAsync(filtered, gen);
+                break;
+            case VaultConsolidateMode.Board:
+                await BuildBoardAsync(filtered, gen);
+                break;
+            default:
+                await BuildSelectAsync(filtered, gen);
+                break;
         }
+
+        if (IsSurfaceStale(gen))
+            return;
 
         // Cards are built masked; reveal only what is currently on screen.
         if (_showPasswords)
@@ -390,17 +433,25 @@ public partial class ConsolidateWindow : Window
             .Contains(q, StringComparison.OrdinalIgnoreCase);
     }
 
-    private void BuildSuggested(List<VaultItem> filtered)
+    private async Task BuildSuggestedAsync(List<VaultItem> filtered, int gen)
     {
         SuggestedPanel.Children.Clear();
         var idSet = filtered.Select(i => i.Id).ToHashSet();
-        var groups = VaultImportService.BuildSuggestedGroups(_items)
-            .Select(g => new ConsolidateSuggestGroup
-            {
-                Key = g.Key, Label = g.Label, IsExactHost = g.IsExactHost,
-                Items = g.Items.Where(i => idSet.Contains(i.Id)).ToList()
-            })
-            .Where(g => g.Items.Count >= 2).ToList();
+        var snapshot = _items;
+        var groups = await Task.Run(() =>
+            VaultImportService.BuildSuggestedGroups(snapshot)
+                .Select(g => new ConsolidateSuggestGroup
+                {
+                    Key = g.Key,
+                    Label = g.Label,
+                    IsExactHost = g.IsExactHost,
+                    Items = g.Items.Where(i => idSet.Contains(i.Id)).ToList()
+                })
+                .Where(g => g.Items.Count >= 2)
+                .ToList());
+
+        if (IsSurfaceStale(gen))
+            return;
 
         if (groups.Count == 0)
         {
@@ -413,8 +464,12 @@ public partial class ConsolidateWindow : Window
             return;
         }
 
+        var cardsSinceYield = 0;
         foreach (var group in groups)
         {
+            if (IsSurfaceStale(gen))
+                return;
+
             var suggested = VaultConsolidateHints.SuggestSurvivor(group.Items);
             var section = new Border { Style = (Style)FindResource("DialogCard"), Margin = new Thickness(0, 0, 0, 12), Padding = new Thickness(12) };
             var stack = new StackPanel();
@@ -429,7 +484,7 @@ public partial class ConsolidateWindow : Window
                 Padding = new Thickness(10, 4, 10, 4),
                 FontSize = 12,
                 IsEnabled = suggested is not null,
-                ToolTip = "Keep suggested survivor (most links, then newest). Fields: newest non-empty; Notes multi-merged when distinct."
+                ToolTip = "Keep suggested survivor (most links, prefer non-origin mirrors, then newest). Fields: newest non-empty; Notes multi-merged when distinct."
             };
             var groupItems = group.Items.ToList();
             autoBtn.Click += async (_, e) =>
@@ -464,54 +519,98 @@ public partial class ConsolidateWindow : Window
             var wrap = new WrapPanel();
             var allow = group.Items.Select(i => i.Id).ToHashSet();
             foreach (var item in group.Items)
+            {
                 wrap.Children.Add(CreateCard(item, allow, suggested?.Id));
+                cardsSinceYield++;
+                if (cardsSinceYield >= CardBuildBatchSize)
+                {
+                    cardsSinceYield = 0;
+                    await YieldUiAsync();
+                    if (IsSurfaceStale(gen))
+                        return;
+                }
+            }
+
             stack.Children.Add(wrap);
             section.Child = stack;
             SuggestedPanel.Children.Add(section);
+            await YieldUiAsync();
+            if (IsSurfaceStale(gen))
+                return;
         }
     }
 
-    private void BuildBoard(List<VaultItem> filtered)
+    private async Task BuildBoardAsync(List<VaultItem> filtered, int gen)
     {
         BoardPanel.Children.Clear();
-        // Peer suggestion within username+host groups even on the board.
-        var suggestById = new Dictionary<Guid, Guid>();
-        foreach (var group in VaultImportService.BuildSuggestedGroups(filtered))
+        var snapshot = filtered.ToList();
+        var suggestById = await Task.Run(() =>
         {
-            var s = VaultConsolidateHints.SuggestSurvivor(group.Items);
-            if (s is null) continue;
-            foreach (var i in group.Items)
-                suggestById[i.Id] = s.Id;
-        }
+            var map = new Dictionary<Guid, Guid>();
+            foreach (var group in VaultImportService.BuildSuggestedGroups(snapshot))
+            {
+                var s = VaultConsolidateHints.SuggestSurvivor(group.Items);
+                if (s is null) continue;
+                foreach (var i in group.Items)
+                    map[i.Id] = s.Id;
+            }
+            return map;
+        });
 
-        foreach (var item in filtered.OrderBy(i => i.Title, StringComparer.OrdinalIgnoreCase))
+        if (IsSurfaceStale(gen))
+            return;
+
+        var ordered = snapshot.OrderBy(i => i.Title, StringComparer.OrdinalIgnoreCase).ToList();
+        var cardsSinceYield = 0;
+        foreach (var item in ordered)
         {
+            if (IsSurfaceStale(gen))
+                return;
+
             Guid? peerSuggest = suggestById.TryGetValue(item.Id, out var sid) ? sid : null;
             BoardPanel.Children.Add(CreateCard(item, null, peerSuggest));
+            cardsSinceYield++;
+            if (cardsSinceYield >= CardBuildBatchSize)
+            {
+                cardsSinceYield = 0;
+                await YieldUiAsync();
+            }
         }
     }
 
-    private void BuildSelect(List<VaultItem> filtered)
+    private async Task BuildSelectAsync(List<VaultItem> filtered, int gen)
     {
-        var suggestById = new Dictionary<Guid, Guid>();
-        foreach (var group in VaultImportService.BuildSuggestedGroups(filtered))
+        var snapshot = filtered.ToList();
+        var rows = await Task.Run(() =>
         {
-            var s = VaultConsolidateHints.SuggestSurvivor(group.Items);
-            if (s is null) continue;
-            foreach (var i in group.Items)
-                suggestById[i.Id] = s.Id;
-        }
+            var suggestById = new Dictionary<Guid, Guid>();
+            foreach (var group in VaultImportService.BuildSuggestedGroups(snapshot))
+            {
+                var s = VaultConsolidateHints.SuggestSurvivor(group.Items);
+                if (s is null) continue;
+                foreach (var i in group.Items)
+                    suggestById[i.Id] = s.Id;
+            }
 
-        // Build masked; ApplyPasswordRevealToVisible (via RebuildSurface) unmasks on-screen rows.
-        _selectRows = filtered.Select(i =>
-        {
-            var row = SelectRow.From(i, showPasswords: false);
-            row.IsSuggestedSurvivor = suggestById.TryGetValue(i.Id, out var sid) && sid == i.Id;
-            row.Suggestion = row.IsSuggestedSurvivor
-                ? "Automerge"
-                : suggestById.ContainsKey(i.Id) ? "→ merge" : "";
-            return row;
-        }).ToList();
+            return snapshot.Select(i =>
+            {
+                var row = SelectRow.From(i, showPasswords: false);
+                row.IsSuggestedSurvivor = suggestById.TryGetValue(i.Id, out var sid) && sid == i.Id;
+                row.Suggestion = row.IsSuggestedSurvivor
+                    ? "Automerge"
+                    : suggestById.ContainsKey(i.Id) ? "→ merge" : "";
+                return row;
+            }).ToList();
+        });
+
+        if (IsSurfaceStale(gen))
+            return;
+
+        await YieldUiAsync();
+        if (IsSurfaceStale(gen))
+            return;
+
+        _selectRows = rows;
         ApplySelectSort();
         SelectList.ItemsSource = null;
         SelectList.ItemsSource = _selectRows;
@@ -569,12 +668,7 @@ public partial class ConsolidateWindow : Window
     }
     private Border CreateCard(VaultItem item, HashSet<Guid>? allowDropFromGroup, Guid? suggestedSurvivorId)
     {
-        var providers = string.Join(" · ",
-            (item.ExternalLinks ?? Array.Empty<ExternalLink>())
-            .Where(l => !string.IsNullOrWhiteSpace(l.Provider) &&
-                        !string.Equals(l.Provider, "Shared", StringComparison.OrdinalIgnoreCase))
-            .Select(l => l.Provider)
-            .Distinct(StringComparer.OrdinalIgnoreCase));
+        var providers = VaultConsolidateHints.FormatProviderTrail(item);
 
         var isSuggested = suggestedSurvivorId is Guid sid && sid == item.Id;
         var body = new StackPanel { Width = 220 };
@@ -1000,14 +1094,18 @@ public partial class ConsolidateWindow : Window
         StatusText.Text = updateLinked ? "Connecting providers and updating linked vaults…" : "Merging…";
         try
         {
-            // Paint spinner before the first EnsureConnected / SQL work.
+            // Paint spinner before merge work (KeePass Save/Delete are sync Task.CompletedTask).
             BusyOverlay.UpdateLayout();
-            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
             await Task.Delay(50);
             if (_closing) return;
 
-            var result = await _import.MergeVaultItemsAsync(survivorId, donorIds, selection,
-                updateLinkedSources: updateLinked);
+            // Off UI thread so SfBusyIndicator can animate — same pattern as Connect/Import.
+            // Provider + EF work must not resume on the dispatcher between sync KeePass disk writes.
+            var result = await Task.Run(
+                async () => await _import.MergeVaultItemsAsync(
+                    survivorId, donorIds, selection,
+                    updateLinkedSources: updateLinked).ConfigureAwait(false)).ConfigureAwait(true);
             if (_closing) return;
 
             _changedAny = true;
@@ -1027,8 +1125,11 @@ public partial class ConsolidateWindow : Window
         }
         catch (Exception ex)
         {
-            AppDialog.Alert(this, ex.Message, "Consolidate", AppDialogKind.Warning);
-            StatusText.Text = "Merge failed.";
+            LoggingConfiguration.LogException(ex, "Consolidate merge failed.", nameof(ConsolidateWindow));
+            if (!_closing && IsLoaded)
+                AppDialog.Alert(this, ex.Message, "Consolidate", AppDialogKind.Warning);
+            if (!_closing && IsLoaded)
+                StatusText.Text = "Merge failed.";
         }
         finally
         {
@@ -1099,6 +1200,7 @@ public partial class ConsolidateWindow : Window
                             !string.Equals(l.Provider, "Shared", StringComparison.OrdinalIgnoreCase))
                 .ToList();
             var plain = item.Password ?? "";
+            var trail = VaultConsolidateHints.FormatProviderTrail(item);
             return new SelectRow
             {
                 Id = item.Id,
@@ -1108,7 +1210,9 @@ public partial class ConsolidateWindow : Window
                 PasswordDisplay = string.IsNullOrEmpty(plain) ? ""
                     : showPasswords ? plain : new string('•', Math.Min(12, Math.Max(4, plain.Length))),
                 Host = VaultImportService.NormalizeDomain(item.Url) ?? "",
-                Providers = string.Join(", ", links.Select(l => l.Provider).Distinct(StringComparer.OrdinalIgnoreCase)),
+                Providers = string.IsNullOrEmpty(trail)
+                    ? string.Join(", ", links.Select(l => l.Provider).Distinct(StringComparer.OrdinalIgnoreCase))
+                    : trail,
                 CreatedDisplay = VaultConsolidateHints.FormatTimestampLocal(item.CreatedAt),
                 UpdatedDisplay = VaultConsolidateHints.FormatTimestampLocal(item.ModifiedAt ?? item.CreatedAt),
                 LinkCount = links.Count,
