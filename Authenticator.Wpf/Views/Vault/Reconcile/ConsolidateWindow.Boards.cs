@@ -1,0 +1,499 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Authenticator.Data.Models;
+using Authenticator.Logging;
+using Authenticator.Services;
+using Authenticator.Services.Providers;
+
+namespace Authenticator;
+
+public partial class ConsolidateWindow
+{
+    private async Task BuildSuggestedAsync(List<VaultItem> filtered, int gen)
+    {
+        SuggestedPanel.Children.Clear();
+        var idSet = filtered.Select(i => i.Id).ToHashSet();
+        var snapshot = _items;
+        var groups = await Task.Run(() =>
+            VaultImportService.BuildSuggestedGroups(snapshot)
+                .Select(g => new ConsolidateSuggestGroup
+                {
+                    Key = g.Key,
+                    Label = g.Label,
+                    IsExactHost = g.IsExactHost,
+                    Items = g.Items.Where(i => idSet.Contains(i.Id)).ToList()
+                })
+                .Where(g => g.Items.Count >= 2)
+                .ToList());
+
+        if (IsSurfaceStale(gen))
+            return;
+
+        if (groups.Count == 0)
+        {
+            SuggestedPanel.Children.Add(new TextBlock
+            {
+                Text = "No username+host duplicates — try Board or Select.",
+                Foreground = (Brush)FindResource("SecondaryTextBrush"),
+                Margin = new Thickness(4), TextWrapping = TextWrapping.Wrap
+            });
+            return;
+        }
+
+        var cardsSinceYield = 0;
+        foreach (var group in groups)
+        {
+            if (IsSurfaceStale(gen))
+                return;
+
+            var suggested = VaultConsolidateHints.SuggestSurvivor(group.Items);
+            var section = new Border { Style = (Style)FindResource("DialogCard"), Margin = new Thickness(0, 0, 0, 12), Padding = new Thickness(12) };
+            var stack = new StackPanel();
+
+            var header = new DockPanel { Margin = new Thickness(0, 0, 0, 8), LastChildFill = true };
+            var autoBtn = new Button
+            {
+                Content = suggested is null
+                    ? "Automerge…"
+                    : $"Automerge → {ShortTitle(suggested)}",
+                Style = (Style)FindResource("SecondaryButton"),
+                Padding = new Thickness(10, 4, 10, 4),
+                FontSize = 12,
+                IsEnabled = suggested is not null,
+                ToolTip = "Keep suggested survivor (most links, prefer non-origin mirrors, then newest). Fields: newest non-empty; Notes multi-merged when distinct."
+            };
+            var groupItems = group.Items.ToList();
+            autoBtn.Click += async (_, e) =>
+            {
+                e.Handled = true;
+                if (suggested is null) return;
+                await RunAutomergeAsync(suggested.Id, groupItems.Where(i => i.Id != suggested.Id).Select(i => i.Id).ToList());
+            };
+            DockPanel.SetDock(autoBtn, Dock.Right);
+            header.Children.Add(autoBtn);
+            header.Children.Add(new TextBlock
+            {
+                Text = group.Label + (group.IsExactHost ? "" : " · related hosts"),
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap
+            });
+            stack.Children.Add(header);
+
+            if (suggested is not null)
+            {
+                stack.Children.Add(new TextBlock
+                {
+                    Text = $"Suggestion: keep \"{suggested.Title}\" · Updated {VaultConsolidateHints.FormatTimestampLocal(suggested.ModifiedAt ?? suggested.CreatedAt)} · {VaultConsolidateHints.LinkCount(suggested)} link(s)",
+                    FontSize = 12,
+                    Foreground = (Brush)FindResource("BrandBlueBrush"),
+                    Margin = new Thickness(0, 0, 0, 8),
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
+
+            var wrap = new WrapPanel();
+            var allow = group.Items.Select(i => i.Id).ToHashSet();
+            foreach (var item in group.Items)
+            {
+                wrap.Children.Add(CreateCard(item, allow, suggested?.Id));
+                cardsSinceYield++;
+                if (cardsSinceYield >= CardBuildBatchSize)
+                {
+                    cardsSinceYield = 0;
+                    await YieldUiAsync();
+                    if (IsSurfaceStale(gen))
+                        return;
+                }
+            }
+
+            stack.Children.Add(wrap);
+            section.Child = stack;
+            SuggestedPanel.Children.Add(section);
+            await YieldUiAsync();
+            if (IsSurfaceStale(gen))
+                return;
+        }
+    }
+
+    private async Task BuildBoardAsync(List<VaultItem> filtered, int gen)
+    {
+        BoardPanel.Children.Clear();
+        var snapshot = filtered.ToList();
+        var suggestById = await Task.Run(() =>
+        {
+            var map = new Dictionary<Guid, Guid>();
+            foreach (var group in VaultImportService.BuildSuggestedGroups(snapshot))
+            {
+                var s = VaultConsolidateHints.SuggestSurvivor(group.Items);
+                if (s is null) continue;
+                foreach (var i in group.Items)
+                    map[i.Id] = s.Id;
+            }
+            return map;
+        });
+
+        if (IsSurfaceStale(gen))
+            return;
+
+        var ordered = snapshot.OrderBy(i => i.Title, StringComparer.OrdinalIgnoreCase).ToList();
+        var cardsSinceYield = 0;
+        foreach (var item in ordered)
+        {
+            if (IsSurfaceStale(gen))
+                return;
+
+            Guid? peerSuggest = suggestById.TryGetValue(item.Id, out var sid) ? sid : null;
+            BoardPanel.Children.Add(CreateCard(item, null, peerSuggest));
+            cardsSinceYield++;
+            if (cardsSinceYield >= CardBuildBatchSize)
+            {
+                cardsSinceYield = 0;
+                await YieldUiAsync();
+            }
+        }
+    }
+
+    private async Task BuildSelectAsync(List<VaultItem> filtered, int gen)
+    {
+        var snapshot = filtered.ToList();
+        var rows = await Task.Run(() =>
+        {
+            var suggestById = new Dictionary<Guid, Guid>();
+            foreach (var group in VaultImportService.BuildSuggestedGroups(snapshot))
+            {
+                var s = VaultConsolidateHints.SuggestSurvivor(group.Items);
+                if (s is null) continue;
+                foreach (var i in group.Items)
+                    suggestById[i.Id] = s.Id;
+            }
+
+            return snapshot.Select(i =>
+            {
+                var row = SelectRow.From(i, showPasswords: false);
+                row.IsSuggestedSurvivor = suggestById.TryGetValue(i.Id, out var sid) && sid == i.Id;
+                row.Suggestion = row.IsSuggestedSurvivor
+                    ? "Automerge"
+                    : suggestById.ContainsKey(i.Id) ? "→ merge" : "";
+                return row;
+            }).ToList();
+        });
+
+        if (IsSurfaceStale(gen))
+            return;
+
+        await YieldUiAsync();
+        if (IsSurfaceStale(gen))
+            return;
+
+        _selectRows = rows;
+        ApplySelectSort();
+        SelectList.ItemsSource = null;
+        SelectList.ItemsSource = _selectRows;
+        UpdateSortHeaderGlyphs();
+        SelectHint.Text = "Select 2+ to Merge · Automerge column = suggested survivor · Del Delete";
+    }
+
+    private void ApplySelectSort()
+    {
+        int Cmp(SelectRow a, SelectRow b)
+        {
+            var cmp = _sortField switch
+            {
+                "Username" => string.Compare(a.Username, b.Username, StringComparison.OrdinalIgnoreCase),
+                "Password" => string.Compare(a.PasswordPlain, b.PasswordPlain, StringComparison.Ordinal),
+                "Host" => string.Compare(a.Host, b.Host, StringComparison.OrdinalIgnoreCase),
+                "Providers" => string.Compare(a.Providers, b.Providers, StringComparison.OrdinalIgnoreCase),
+                "Created" => DateTime.Compare(a.CreatedAt, b.CreatedAt),
+                "Updated" => DateTime.Compare(a.ModifiedAt ?? a.CreatedAt, b.ModifiedAt ?? b.CreatedAt),
+                "Suggestion" => string.Compare(a.Suggestion, b.Suggestion, StringComparison.OrdinalIgnoreCase),
+                _ => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase)
+            };
+            return _sortDir == ListSortDirection.Ascending ? cmp : -cmp;
+        }
+        _selectRows.Sort(Cmp);
+    }
+
+    private static string ShortTitle(VaultItem item)
+    {
+        var t = (item.Title ?? "").Trim();
+        return string.IsNullOrEmpty(t) ? "(untitled)" : (t.Length <= 28 ? t : t[..25] + "…");
+    }
+
+    private void SortHeader_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not GridViewColumnHeader { Tag: string field }) return;
+        if (string.Equals(_sortField, field, StringComparison.OrdinalIgnoreCase))
+            _sortDir = _sortDir == ListSortDirection.Ascending ? ListSortDirection.Descending : ListSortDirection.Ascending;
+        else { _sortField = field; _sortDir = ListSortDirection.Ascending; }
+        ApplySelectSort();
+        SelectList.ItemsSource = null;
+        SelectList.ItemsSource = _selectRows;
+        UpdateSortHeaderGlyphs();
+    }
+
+    private void UpdateSortHeaderGlyphs()
+    {
+        foreach (var col in SelectGridView.Columns)
+        {
+            if (col.Header is not GridViewColumnHeader header || header.Tag is not string field) continue;
+            header.Content = string.Equals(field, _sortField, StringComparison.OrdinalIgnoreCase)
+                ? field + (_sortDir == ListSortDirection.Ascending ? " ▲" : " ▼")
+                : field;
+        }
+    }
+    private Border CreateCard(VaultItem item, HashSet<Guid>? allowDropFromGroup, Guid? suggestedSurvivorId)
+    {
+        var providers = VaultConsolidateHints.FormatProviderTrail(item);
+
+        var isSuggested = suggestedSurvivorId is Guid sid && sid == item.Id;
+        var body = new StackPanel { Width = 220 };
+
+        if (isSuggested)
+        {
+            body.Children.Add(new TextBlock
+            {
+                Text = "Suggested survivor · automerge",
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = (Brush)FindResource("BrandBlueBrush"),
+                Margin = new Thickness(0, 0, 0, 4)
+            });
+        }
+        else if (suggestedSurvivorId is not null)
+        {
+            body.Children.Add(new TextBlock
+            {
+                Text = "Merge into suggested",
+                FontSize = 11,
+                Foreground = (Brush)FindResource("SecondaryTextBrush"),
+                Margin = new Thickness(0, 0, 0, 4)
+            });
+        }
+
+        body.Children.Add(new TextBlock
+        {
+            Text = $"Created {VaultConsolidateHints.FormatTimestampLocal(item.CreatedAt)}",
+            FontSize = 11,
+            Foreground = (Brush)FindResource("SecondaryTextBrush")
+        });
+        body.Children.Add(new TextBlock
+        {
+            Text = $"Updated {VaultConsolidateHints.FormatTimestampLocal(item.ModifiedAt ?? item.CreatedAt)}",
+            FontSize = 11,
+            FontWeight = isSuggested ? FontWeights.SemiBold : FontWeights.Normal,
+            Foreground = isSuggested
+                ? (Brush)FindResource("BrandBlueBrush")
+                : (Brush)FindResource("SecondaryTextBrush"),
+            Margin = new Thickness(0, 0, 0, 4)
+        });
+
+        TextBox AddField(string label, string? value, Action<string> assign, bool password = false)
+        {
+            body.Children.Add(new TextBlock
+            {
+                Text = label, FontSize = 11,
+                Foreground = (Brush)FindResource("SecondaryTextBrush"),
+                Margin = new Thickness(0, body.Children.Count == 0 ? 0 : 6, 0, 2)
+            });
+            var plain = value ?? "";
+            // Password fields start masked; Reveal only unmasks cards in the viewport.
+            var passwordState = password ? new PasswordFieldState { Plain = plain } : null;
+            var box = new TextBox
+            {
+                Text = password && plain.Length > 0
+                    ? new string('•', Math.Min(12, Math.Max(4, plain.Length)))
+                    : plain,
+                Style = (Style)FindResource("DialogInput"),
+                Tag = passwordState as object ?? plain,
+                Padding = new Thickness(6, 4, 6, 4),
+                FontFamily = password ? new FontFamily("Consolas") : FontFamily
+            };
+
+            void Commit()
+            {
+                var text = box.Text;
+                if (password && passwordState is not null)
+                {
+                    if (!_showPasswords && text.All(c => c == '•'))
+                        text = passwordState.Plain;
+                    else
+                        passwordState.Plain = text;
+                }
+                assign(text);
+            }
+
+            box.LostKeyboardFocus += async (_, _) =>
+            {
+                if (_closing)
+                    return;
+                Commit();
+                if (password && passwordState is not null && !_showPasswords)
+                {
+                    var p = passwordState.Plain;
+                    box.Text = p.Length == 0 ? "" : new string('•', Math.Min(12, Math.Max(4, p.Length)));
+                }
+                await SaveItemFieldsAsync(item);
+            };
+            box.GotKeyboardFocus += (_, _) =>
+            {
+                if (_closing)
+                    return;
+                if (password && passwordState is not null && !_showPasswords)
+                    box.Text = passwordState.Plain;
+            };
+            box.KeyDown += async (_, e) =>
+            {
+                if (_closing || e.Key != Key.Enter)
+                    return;
+                Commit();
+                await SaveItemFieldsAsync(item);
+                if (!_closing)
+                    Keyboard.ClearFocus();
+                e.Handled = true;
+            };
+            body.Children.Add(box);
+            return box;
+        }
+
+        AddField("Title", item.Title, v => item.Title = v);
+        AddField("Username", item.Username, v => item.Username = v);
+        AddField("Password", item.Password, v => item.Password = v, password: true);
+        AddField("URL", item.Url, v => item.Url = v);
+
+        if (!string.IsNullOrEmpty(providers))
+        {
+            body.Children.Add(new TextBlock
+            {
+                Text = providers, Margin = new Thickness(0, 8, 0, 0), FontSize = 11,
+                FontWeight = FontWeights.SemiBold, Foreground = (Brush)FindResource("BrandBlueBrush"),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+        }
+
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 10, 0, 0)
+        };
+        if (isSuggested && allowDropFromGroup is { Count: > 1 })
+        {
+            var autoBtn = new Button
+            {
+                Content = "Automerge",
+                Style = (Style)FindResource("PrimaryButton"),
+                Padding = new Thickness(8, 2, 8, 2),
+                FontSize = 12,
+                Margin = new Thickness(0, 0, 8, 0),
+                ToolTip = "Merge peers into this suggested survivor (newest field wins)"
+            };
+            autoBtn.Click += async (_, e) =>
+            {
+                e.Handled = true;
+                var donors = allowDropFromGroup.Where(id => id != item.Id).ToList();
+                await RunAutomergeAsync(item.Id, donors);
+            };
+            actions.Children.Add(autoBtn);
+        }
+
+        var deleteBtn = new Button
+        {
+            Content = "Delete", Style = (Style)FindResource("SecondaryButton"),
+            Padding = new Thickness(8, 2, 8, 2), FontSize = 12,
+            ToolTip = "Soft-delete this vault item"
+        };
+        deleteBtn.Click += async (_, e) => { e.Handled = true; await DeleteItemsAsync([item.Id]); };
+        actions.Children.Add(deleteBtn);
+        body.Children.Add(actions);
+
+        var card = new Border
+        {
+            Child = body, Margin = new Thickness(0, 0, 10, 10), Padding = new Thickness(12),
+            CornerRadius = new CornerRadius(8),
+            Background = (Brush)FindResource("SecondaryBackgroundBrush"),
+            BorderBrush = isSuggested
+                ? (Brush)FindResource("BrandBlueBrush")
+                : (Brush)FindResource("BorderBrushColor"),
+            BorderThickness = new Thickness(isSuggested ? 2 : 1),
+            AllowDrop = true, Tag = item.Id
+        };
+
+        card.PreviewMouseLeftButtonDown += (s, e) =>
+        {
+            if (e.OriginalSource is DependencyObject d && FindAncestor<TextBox>(d) is not null)
+            { _dragSourceId = null; return; }
+            if (s is Border { Tag: Guid id }) _dragSourceId = id;
+        };
+        card.MouseMove += Card_MouseMove;
+        card.DragOver += (_, e) =>
+        {
+            if (!TryGetDragId(e, out var src) || src == item.Id ||
+                (allowDropFromGroup is not null && !allowDropFromGroup.Contains(src)))
+            { e.Effects = DragDropEffects.None; e.Handled = true; return; }
+            e.Effects = DragDropEffects.Move; e.Handled = true;
+        };
+        card.Drop += async (_, e) =>
+        {
+            if (!TryGetDragId(e, out var src) || src == item.Id) return;
+            if (allowDropFromGroup is not null && !allowDropFromGroup.Contains(src)) return;
+            e.Handled = true;
+            await RunMergeAsync(item.Id, [src]);
+        };
+        return card;
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? current) where T : DependencyObject
+    {
+        while (current is not null)
+        {
+            if (current is T match) return match;
+            current = VisualTreeHelper.GetParent(current);
+        }
+        return null;
+    }
+
+    private async Task SaveItemFieldsAsync(VaultItem item)
+    {
+        if (_closing)
+            return;
+        try
+        {
+            await _vault.SaveAsync(item, touchModifiedAt: true);
+            if (_closing)
+                return;
+            _changedAny = true;
+            if (IsLoaded)
+                StatusText.Text = $"Saved \"{item.Title}\".";
+        }
+        catch (Exception ex)
+        {
+            LoggingConfiguration.LogException(ex, "Consolidate inline save failed.", nameof(ConsolidateWindow));
+            // Never modal-alert during teardown — that re-enters the dispatcher and freezes the app.
+            if (!_closing && IsLoaded && IsVisible)
+                AppDialog.Alert(this, ex.Message, "Save", AppDialogKind.Warning);
+        }
+    }
+
+    private void Card_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _dragSourceId is null) return;
+        if (sender is not Border border) return;
+        if (e.OriginalSource is DependencyObject d && FindAncestor<TextBox>(d) is not null) return;
+        DragDrop.DoDragDrop(border, new DataObject("VaultConsolidateItemId", _dragSourceId.Value), DragDropEffects.Move);
+        _dragSourceId = null;
+    }
+
+    private static bool TryGetDragId(DragEventArgs e, out Guid id)
+    {
+        id = default;
+        if (e.Data.GetDataPresent("VaultConsolidateItemId") && e.Data.GetData("VaultConsolidateItemId") is Guid g)
+        { id = g; return true; }
+        return false;
+    }
+
+}
