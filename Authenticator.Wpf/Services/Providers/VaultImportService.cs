@@ -15,6 +15,9 @@ public sealed partial class VaultImportService
 
         var entries = ExcludeDeletedItemsFolders(await provider.ListEntriesAsync(ct), provider.ProviderId);
         var indexes = await BuildIdentityIndexesAsync(ct);
+        var origins = await LoadOriginIndexAsync(provider.ProviderId, ct);
+        var pendingLinks = new List<PendingLinkUpsert>();
+        var pendingProviderOnItem = new HashSet<(Guid ItemId, string Provider)>();
         var imported = 0;
         var linkedExisting = 0;
         foreach (var entry in entries)
@@ -23,20 +26,23 @@ public sealed partial class VaultImportService
             if (await IsOriginSuppressedAsync(provider.ProviderId, entry.ExternalId, ct))
                 continue;
 
-            var byOrigin = await FindLinkedItemIdAsync(provider.ProviderId, entry.ExternalId, ct);
-            if (byOrigin is Guid originId)
+            if (origins.TryGet(entry.ExternalId, out var originId))
             {
                 var item = await _items.GetByIdAsync(originId, ct);
                 if (item is null || item.IsDeleted)
                 {
                     // Stale link on a soft-deleted / missing row — do not resurrect; fall through.
                     await RemoveLinkAsync(originId, provider.ProviderId, ct);
+                    origins.Remove(entry.ExternalId);
                 }
                 else
                 {
                     var mismatch = SoftMerge(item, entry, provider.ProviderId, provider.Capabilities.SupportsFavorites);
                     await _items.SaveAsync(item, ct, touchModifiedAt: false);
-                    await UpsertLinkAsync(item.Id, provider.ProviderId, entry.ExternalId, LinkHash(item), mismatch, ct);
+                    QueueLinkUpsert(
+                        pendingLinks, pendingProviderOnItem,
+                        item.Id, provider.ProviderId, entry.ExternalId, LinkHash(item), mismatch);
+                    origins.Set(entry.ExternalId, item.Id);
                     IndexItem(indexes, item);
                     imported++;
                     continue;
@@ -46,19 +52,25 @@ public sealed partial class VaultImportService
             if (TryFindIdentity(indexes, entry, out var vaultId))
             {
                 var existing = await _items.GetByIdAsync(vaultId, ct);
+                var providerLinked = existing is not null &&
+                    (HasProviderLink(existing, provider.ProviderId) ||
+                     pendingProviderOnItem.Contains((vaultId, provider.ProviderId)));
                 // Same provider already linked under another origin = distinct store rows; don't collapse
                 // (that overwrote ExternalId and false-flagged password conflicts on clean imports).
-                if (existing is not null && !existing.IsDeleted && !HasProviderLink(existing, provider.ProviderId))
+                if (existing is not null && !existing.IsDeleted && !providerLinked)
                 {
                     var mismatch = SoftMerge(existing, entry, provider.ProviderId, provider.Capabilities.SupportsFavorites);
                     await _items.SaveAsync(existing, ct, touchModifiedAt: false);
-                    await UpsertLinkAsync(vaultId, provider.ProviderId, entry.ExternalId, LinkHash(existing), mismatch, ct);
+                    QueueLinkUpsert(
+                        pendingLinks, pendingProviderOnItem,
+                        vaultId, provider.ProviderId, entry.ExternalId, LinkHash(existing), mismatch);
+                    origins.Set(entry.ExternalId, vaultId);
                     IndexItem(indexes, existing);
                     linkedExisting++;
                     continue;
                 }
 
-                if (existing is not null && !existing.IsDeleted && HasProviderLink(existing, provider.ProviderId))
+                if (existing is not null && !existing.IsDeleted && providerLinked)
                 {
                     await SuppressOriginAsync(provider.ProviderId, entry.ExternalId, existing.Id, ct);
                     continue;
@@ -69,10 +81,15 @@ public sealed partial class VaultImportService
             ApplyEntry(created, entry, provider.ProviderId, provider.Capabilities.SupportsFavorites);
             created.IsDeleted = false;
             await _items.SaveAsync(created, ct, touchModifiedAt: false);
-            await UpsertLinkAsync(created.Id, provider.ProviderId, entry.ExternalId, LinkHash(created), mismatch: false, ct);
+            QueueLinkUpsert(
+                pendingLinks, pendingProviderOnItem,
+                created.Id, provider.ProviderId, entry.ExternalId, LinkHash(created), mismatch: false);
+            origins.Set(entry.ExternalId, created.Id);
             IndexItem(indexes, created);
             imported++;
         }
+
+        await UpsertLinksBatchAsync(pendingLinks, ct);
 
         LoggingConfiguration.LogInfo(
             $"Imported {imported} entries from {provider.ProviderId} (linked existing={linkedExisting}).",
@@ -105,6 +122,9 @@ public sealed partial class VaultImportService
         ProviderSessionService.Instance.CacheRemoteEntries(provider.ProviderId, entries);
 
         var indexes = await BuildIdentityIndexesAsync(ct);
+        var origins = await LoadOriginIndexAsync(provider.ProviderId, ct);
+        var pendingLinks = new List<PendingLinkUpsert>();
+        var pendingProviderOnItem = new HashSet<(Guid ItemId, string Provider)>();
         var imported = 0;
         var linkedExisting = 0;
         foreach (var entry in entries)
@@ -113,8 +133,7 @@ public sealed partial class VaultImportService
             if (await IsOriginSuppressedAsync(provider.ProviderId, entry.ExternalId, ct))
                 continue;
 
-            var existingId = await FindLinkedItemIdAsync(provider.ProviderId, entry.ExternalId, ct);
-            if (existingId is Guid linkedId)
+            if (origins.TryGet(entry.ExternalId, out var linkedId))
             {
                 var linked = await _items.GetByIdAsync(linkedId, ct);
                 if (linked is not null && !linked.IsDeleted)
@@ -122,17 +141,24 @@ public sealed partial class VaultImportService
 
                 // Link pointed at soft-deleted / missing item — strip and continue as unlinked.
                 await RemoveLinkAsync(linkedId, provider.ProviderId, ct);
+                origins.Remove(entry.ExternalId);
             }
 
             if (TryFindIdentity(indexes, entry, out var vaultId))
             {
                 var existing = await _items.GetByIdAsync(vaultId, ct);
+                var providerLinked = existing is not null &&
+                    (HasProviderLink(existing, provider.ProviderId) ||
+                     pendingProviderOnItem.Contains((vaultId, provider.ProviderId)));
                 // Same provider already linked under another origin = distinct store rows; don't collapse.
-                if (existing is not null && !existing.IsDeleted && !HasProviderLink(existing, provider.ProviderId))
+                if (existing is not null && !existing.IsDeleted && !providerLinked)
                 {
                     var mismatch = SoftMerge(existing, entry, provider.ProviderId, provider.Capabilities.SupportsFavorites);
                     await _items.SaveAsync(existing, ct, touchModifiedAt: false);
-                    await UpsertLinkAsync(vaultId, provider.ProviderId, entry.ExternalId, LinkHash(existing), mismatch, ct);
+                    QueueLinkUpsert(
+                        pendingLinks, pendingProviderOnItem,
+                        vaultId, provider.ProviderId, entry.ExternalId, LinkHash(existing), mismatch);
+                    origins.Set(entry.ExternalId, vaultId);
                     IndexItem(indexes, existing);
                     linkedExisting++;
                     continue;
@@ -140,7 +166,7 @@ public sealed partial class VaultImportService
 
                 // Survivor already has this provider (typical after consolidate dropped a 2nd origin).
                 // Do not spawn a duplicate vault row — suppress and skip.
-                if (existing is not null && !existing.IsDeleted && HasProviderLink(existing, provider.ProviderId))
+                if (existing is not null && !existing.IsDeleted && providerLinked)
                 {
                     await SuppressOriginAsync(provider.ProviderId, entry.ExternalId, existing.Id, ct);
                     LoggingConfiguration.LogInfo(
@@ -154,10 +180,15 @@ public sealed partial class VaultImportService
             ApplyEntry(item, entry, provider.ProviderId, provider.Capabilities.SupportsFavorites);
             item.IsDeleted = false;
             await _items.SaveAsync(item, ct, touchModifiedAt: false);
-            await UpsertLinkAsync(item.Id, provider.ProviderId, entry.ExternalId, LinkHash(item), mismatch: false, ct);
+            QueueLinkUpsert(
+                pendingLinks, pendingProviderOnItem,
+                item.Id, provider.ProviderId, entry.ExternalId, LinkHash(item), mismatch: false);
+            origins.Set(entry.ExternalId, item.Id);
             IndexItem(indexes, item);
             imported++;
         }
+
+        await UpsertLinksBatchAsync(pendingLinks, ct);
 
         LoggingConfiguration.LogInfo(
             $"Imported {imported} missing from {provider.ProviderId} (linked existing={linkedExisting}).",
@@ -176,19 +207,24 @@ public sealed partial class VaultImportService
         var entries = ExcludeDeletedItemsFolders(await provider.ListEntriesAsync(ct), provider.ProviderId);
         ProviderSessionService.Instance.CacheRemoteEntries(provider.ProviderId, entries);
 
+        var origins = await LoadOriginIndexAsync(provider.ProviderId, ct);
+        var pendingLinks = new List<PendingLinkUpsert>();
         var result = new VaultSyncResult();
         foreach (var entry in entries)
         {
             ct.ThrowIfCancellationRequested();
-            var existingId = await FindLinkedItemIdAsync(provider.ProviderId, entry.ExternalId, ct);
-            if (existingId is null)
+            if (!origins.TryGet(entry.ExternalId, out var existingId))
                 continue;
 
-            var local = await _items.GetByIdAsync(existingId.Value, ct);
+            var local = await _items.GetByIdAsync(existingId, ct);
             if (local is null || local.IsDeleted)
             {
                 if (local?.IsDeleted == true)
+                {
                     await RemoveLinkAsync(local.Id, provider.ProviderId, ct);
+                    origins.Remove(entry.ExternalId);
+                }
+
                 continue;
             }
 
@@ -204,15 +240,19 @@ public sealed partial class VaultImportService
             if (mismatch)
             {
                 ProviderSessionService.Instance.CacheRemoteEntry(provider.ProviderId, entry);
-                await UpsertLinkAsync(local.Id, provider.ProviderId, entry.ExternalId, LinkHash(local), mismatch: true, ct);
+                pendingLinks.Add(new PendingLinkUpsert(
+                    local.Id, provider.ProviderId, entry.ExternalId, LinkHash(local), Mismatch: true));
                 result.Conflicts++;
             }
             else
             {
-                await UpsertLinkAsync(local.Id, provider.ProviderId, entry.ExternalId, LinkHash(local), mismatch: false, ct);
+                pendingLinks.Add(new PendingLinkUpsert(
+                    local.Id, provider.ProviderId, entry.ExternalId, LinkHash(local), Mismatch: false));
                 result.Unchanged++;
             }
         }
+
+        await UpsertLinksBatchAsync(pendingLinks, ct);
 
         LoggingConfiguration.LogInfo(
             $"Conflict scan {provider.ProviderId}: unchanged={result.Unchanged}, conflicts={result.Conflicts}.",
@@ -288,6 +328,19 @@ public sealed partial class VaultImportService
     private static bool HasProviderLink(VaultItem item, string providerId) =>
         item.ExternalLinks?.Any(l =>
             string.Equals(l.Provider, providerId, StringComparison.OrdinalIgnoreCase)) == true;
+
+    private static void QueueLinkUpsert(
+        List<PendingLinkUpsert> pendingLinks,
+        HashSet<(Guid ItemId, string Provider)> pendingProviderOnItem,
+        Guid itemId,
+        string provider,
+        string externalId,
+        string hash,
+        bool mismatch)
+    {
+        pendingLinks.Add(new PendingLinkUpsert(itemId, provider, externalId, hash, mismatch));
+        pendingProviderOnItem.Add((itemId, provider));
+    }
 
     /// <summary>
     /// Soft-merge provider into vault. Returns true when both sides have non-empty differing passwords (Diff needed).

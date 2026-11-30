@@ -7,8 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Authenticator.Benchmarks;
 
 /// <summary>
-/// Mirrors VaultImportService.UpsertLinkInDbAsync: per-item lookup + SaveChanges.
-/// Baseline for Priority-2 batching work.
+/// Per-item vs batched ExternalLink upsert (Priority-2 import batching).
 /// </summary>
 [MemoryDiagnoser]
 [Orderer(SummaryOrderPolicy.FastestToSlowest)]
@@ -49,7 +48,7 @@ public class LinkUpsertBenchmarks : IDisposable
         }
     }
 
-    [Benchmark(Description = "Per-item UpsertLink (current import pattern)")]
+    [Benchmark(Baseline = true, Description = "Per-item UpsertLink (legacy import pattern)")]
     public async Task UpsertLinks_PerItem()
     {
         foreach (var (itemId, externalId) in _links)
@@ -65,7 +64,15 @@ public class LinkUpsertBenchmarks : IDisposable
         }
     }
 
-    /// <summary>Copy of VaultImportService.UpsertLinkInDbAsync for isolated measurement.</summary>
+    [Benchmark(Description = "Batched UpsertLink (one query + one SaveChanges)")]
+    public async Task UpsertLinks_Batched()
+    {
+        var pending = _links
+            .Select(l => (l.ItemId, Provider: "KeePass", l.ExternalId, Hash: "deadbeef", Mismatch: false))
+            .ToList();
+        await UpsertLinksInDbBatchAsync(new OfflineVaultDbContext(_dbPath), pending, CancellationToken.None);
+    }
+
     private static async Task UpsertLinkInDbAsync(
         DbContext db,
         Guid itemId,
@@ -99,6 +106,54 @@ public class LinkUpsertBenchmarks : IDisposable
                 link.ContentHash = hash;
                 link.IsMismatch = mismatch;
                 link.LastSyncedAt = DateTime.UtcNow;
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
+    private static async Task UpsertLinksInDbBatchAsync(
+        DbContext db,
+        IReadOnlyList<(Guid ItemId, string Provider, string ExternalId, string Hash, bool Mismatch)> pending,
+        CancellationToken ct)
+    {
+        await using (db)
+        {
+            var itemIds = pending.Select(p => p.ItemId).Distinct().ToList();
+            var providers = pending.Select(p => p.Provider).Distinct().ToList();
+            var links = db.Set<ExternalLink>();
+            var existing = await links
+                .Where(l => itemIds.Contains(l.ItemId) && providers.Contains(l.Provider))
+                .ToListAsync(ct);
+
+            var byKey = existing.ToDictionary(l => (l.ItemId, l.Provider));
+            var now = DateTime.UtcNow;
+
+            foreach (var p in pending)
+            {
+                var key = (p.ItemId, p.Provider);
+                if (byKey.TryGetValue(key, out var link))
+                {
+                    if (!string.IsNullOrWhiteSpace(p.ExternalId))
+                        link.ExternalId = p.ExternalId;
+                    link.ContentHash = p.Hash;
+                    link.IsMismatch = p.Mismatch;
+                    link.LastSyncedAt = now;
+                }
+                else
+                {
+                    var created = new ExternalLink
+                    {
+                        ItemId = p.ItemId,
+                        Provider = p.Provider,
+                        ExternalId = p.ExternalId,
+                        ContentHash = p.Hash,
+                        IsMismatch = p.Mismatch,
+                        LastSyncedAt = now
+                    };
+                    links.Add(created);
+                    byKey[key] = created;
+                }
             }
 
             await db.SaveChangesAsync(ct);

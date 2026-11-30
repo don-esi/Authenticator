@@ -32,42 +32,73 @@ public sealed partial class VaultImportService
             .ToListAsync(ct);
     }
 
-    private static async Task<Guid?> FindLinkedItemIdAsync(string provider, string externalId, CancellationToken ct)
+    /// <summary>
+    /// Normalized external-id → live vault item for one provider (single query for bulk import/sync).
+    /// </summary>
+    private sealed class OriginIndex
     {
-        var norm = ProviderSessionService.NormalizeExternalId(externalId);
-        if (string.IsNullOrEmpty(norm))
-            return null;
+        public Dictionary<string, Guid> ByExternalId { get; } = new(StringComparer.Ordinal);
 
-        // Prefer a live (non-deleted) vault row. Soft-deleted donors must not win origin lookup.
-        async Task<Guid?> FindInDb(DbContext db)
+        public void Set(string? externalId, Guid itemId)
         {
-            var links = await db.Set<ExternalLink>().AsNoTracking()
-                .Where(l => l.Provider == provider)
-                .ToListAsync(ct);
-            var match = links.FirstOrDefault(l =>
-                string.Equals(
-                    ProviderSessionService.NormalizeExternalId(l.ExternalId),
-                    norm,
-                    StringComparison.Ordinal));
-            if (match is null)
-                return null;
+            var norm = ProviderSessionService.NormalizeExternalId(externalId);
+            if (!string.IsNullOrEmpty(norm))
+                ByExternalId[norm] = itemId;
+        }
 
-            var live = await db.Set<VaultItem>().AsNoTracking()
-                .Where(i => i.Id == match.ItemId && !i.IsDeleted)
-                .Select(i => (Guid?)i.Id)
-                .FirstOrDefaultAsync(ct);
-            return live;
+        public void Remove(string? externalId)
+        {
+            var norm = ProviderSessionService.NormalizeExternalId(externalId);
+            if (!string.IsNullOrEmpty(norm))
+                ByExternalId.Remove(norm);
+        }
+
+        public bool TryGet(string? externalId, out Guid itemId)
+        {
+            var norm = ProviderSessionService.NormalizeExternalId(externalId);
+            if (string.IsNullOrEmpty(norm))
+            {
+                itemId = default;
+                return false;
+            }
+
+            return ByExternalId.TryGetValue(norm, out itemId);
+        }
+    }
+
+    private static async Task<OriginIndex> LoadOriginIndexAsync(string provider, CancellationToken ct)
+    {
+        async Task<OriginIndex> Load(DbContext db)
+        {
+            var index = new OriginIndex();
+            var rows = await (
+                from link in db.Set<ExternalLink>().AsNoTracking()
+                join item in db.Set<VaultItem>().AsNoTracking() on link.ItemId equals item.Id
+                where link.Provider == provider && !item.IsDeleted
+                select new { link.ExternalId, link.ItemId }
+            ).ToListAsync(ct);
+
+            foreach (var row in rows)
+                index.Set(row.ExternalId, row.ItemId);
+            return index;
         }
 
         if (ConnectionConfig.IsOfflineMode)
         {
             await using var offline = new OfflineVaultDbContext();
-            return await FindInDb(offline);
+            return await Load(offline);
         }
 
         await using var shared = new AuthenticatorDbContext();
-        return await FindInDb(shared);
+        return await Load(shared);
     }
+
+    private readonly record struct PendingLinkUpsert(
+        Guid ItemId,
+        string Provider,
+        string ExternalId,
+        string Hash,
+        bool Mismatch);
 
     private static async Task SuppressOriginAsync(
         string provider,
@@ -319,59 +350,82 @@ public sealed partial class VaultImportService
         CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(externalId);
+        await UpsertLinksBatchAsync(
+            [new PendingLinkUpsert(itemId, provider, externalId, hash, mismatch)],
+            ct);
+    }
+
+    private static async Task UpsertLinksBatchAsync(
+        IReadOnlyList<PendingLinkUpsert> pending,
+        CancellationToken ct)
+    {
+        if (pending.Count == 0)
+            return;
+
+        foreach (var p in pending)
+            ArgumentException.ThrowIfNullOrWhiteSpace(p.ExternalId);
 
         if (ConnectionConfig.IsOfflineMode)
         {
-            await UpsertLinkInDbAsync(new OfflineVaultDbContext(), itemId, provider, externalId, hash, mismatch, ct);
+            await UpsertLinksInDbBatchAsync(new OfflineVaultDbContext(), pending, ct);
             return;
         }
 
-        await UpsertLinkInDbAsync(new AuthenticatorDbContext(), itemId, provider, externalId, hash, mismatch, ct);
+        await UpsertLinksInDbBatchAsync(new AuthenticatorDbContext(), pending, ct);
 
         try
         {
-            await UpsertLinkInDbAsync(new OfflineVaultDbContext(), itemId, provider, externalId, hash, mismatch, ct);
+            await UpsertLinksInDbBatchAsync(new OfflineVaultDbContext(), pending, ct);
         }
         catch (Exception ex)
         {
-            LoggingConfiguration.LogException(ex, "Mirror ExternalLink to offline failed.", nameof(VaultImportService));
+            LoggingConfiguration.LogException(ex, "Mirror ExternalLink batch to offline failed.", nameof(VaultImportService));
         }
     }
 
-    private static async Task UpsertLinkInDbAsync(
+    private static async Task UpsertLinksInDbBatchAsync(
         DbContext db,
-        Guid itemId,
-        string provider,
-        string externalId,
-        string hash,
-        bool mismatch,
+        IReadOnlyList<PendingLinkUpsert> pending,
         CancellationToken ct)
     {
         await using (db)
         {
+            var itemIds = pending.Select(p => p.ItemId).Distinct().ToList();
+            var providers = pending.Select(p => p.Provider).Distinct().ToList();
             var links = db.Set<ExternalLink>();
-            var link = await links.FirstOrDefaultAsync(
-                l => l.ItemId == itemId && l.Provider == provider, ct);
-            if (link is null)
+            var existing = await links
+                .Where(l => itemIds.Contains(l.ItemId) && providers.Contains(l.Provider))
+                .ToListAsync(ct);
+
+            var byKey = existing.ToDictionary(l => (l.ItemId, l.Provider));
+            var now = DateTime.UtcNow;
+
+            foreach (var p in pending)
             {
-                links.Add(new ExternalLink
+                var key = (p.ItemId, p.Provider);
+                if (byKey.TryGetValue(key, out var link))
                 {
-                    ItemId = itemId,
-                    Provider = provider,
-                    ExternalId = externalId,
-                    ContentHash = hash,
-                    IsMismatch = mismatch,
-                    LastSyncedAt = DateTime.UtcNow
-                });
-            }
-            else
-            {
-                // Never replace a real origin id with a placeholder.
-                if (!string.IsNullOrWhiteSpace(externalId))
-                    link.ExternalId = externalId;
-                link.ContentHash = hash;
-                link.IsMismatch = mismatch;
-                link.LastSyncedAt = DateTime.UtcNow;
+                    // Never replace a real origin id with a placeholder.
+                    if (!string.IsNullOrWhiteSpace(p.ExternalId))
+                        link.ExternalId = p.ExternalId;
+                    link.ContentHash = p.Hash;
+                    link.IsMismatch = p.Mismatch;
+                    link.LastSyncedAt = now;
+                }
+                else
+                {
+                    var created = new ExternalLink
+                    {
+                        ItemId = p.ItemId,
+                        Provider = p.Provider,
+                        ExternalId = p.ExternalId,
+                        ContentHash = p.Hash,
+                        IsMismatch = p.Mismatch,
+                        LastSyncedAt = now
+                    };
+                    links.Add(created);
+                    byKey[key] = created;
+                }
             }
 
             await db.SaveChangesAsync(ct);
