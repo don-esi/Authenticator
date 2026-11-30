@@ -2,6 +2,22 @@
 
 All notable changes to Authenticator are documented here.
 
+## [1.2.0] — 2026-11-29
+
+### Added
+
+- Vault **Consolidate duplicates…** workspace (Suggested / Board / Select) with Update-all provider alignment and history undo.
+- Typed vault fields from LastPass-style notes (`PayloadJson`) and type-specific card popouts (Address, Wi‑Fi, card/bank/server, etc.).
+- `OriginProvider` trail on vault items; Diff/consolidate show import provenance.
+- Shield/2FA app and extension icons; Inno wizard uses the new artwork.
+
+### Changed
+
+- Consolidate Update-all pushes survivor fields/folder to linked providers and deletes same-provider remote duplicates.
+- Diff/import: skip provider recycle/trash folders; map provider item types; durable `SuppressedExternalOrigins` ensure.
+- Dock flyout stays open during unlock and bottom-toolbar context menus; consolidate busy UX polish.
+- Version bumped to 1.2.0 across WPF, Crypto, NativeHost, and the browser extension.
+
 ## [1.1.0] — 2026-11-22
 
 ### Added
