@@ -238,7 +238,13 @@ public partial class SettingsView : UserControl
     {
         var debug = _debugPrefs.Load();
         DeveloperModeToggle.IsChecked = debug.DeveloperMode;
+#if DEBUG
+        SkipUnlockPanel.Visibility = Visibility.Visible;
         SkipUnlockToggle.IsChecked = debug.SkipUnlock;
+#else
+        SkipUnlockPanel.Visibility = Visibility.Collapsed;
+        SkipUnlockToggle.IsChecked = false;
+#endif
         DeveloperActionsPanel.Visibility = debug.DeveloperMode ? Visibility.Visible : Visibility.Collapsed;
         DeveloperStatus.Text = string.Empty;
     }
@@ -263,6 +269,10 @@ public partial class SettingsView : UserControl
         if (_loading)
             return;
 
+#if !DEBUG
+        SkipUnlockToggle.IsChecked = false;
+        return;
+#else
         var enabled = SkipUnlockToggle.IsChecked == true;
         var state = _debugPrefs.Load();
         state.SkipUnlock = enabled;
@@ -289,6 +299,7 @@ public partial class SettingsView : UserControl
             DeveloperStatus.Text =
                 "Could not auto-unlock. Unlock once with YubiKey or Windows Hello first (PIN-only vaults need Hello or Yubi enrolled).";
         }
+#endif
     }
 
     private async void PurgeVault_Click(object sender, RoutedEventArgs e)

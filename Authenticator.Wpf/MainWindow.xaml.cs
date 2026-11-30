@@ -209,10 +209,14 @@ public partial class MainWindow : Window
         ConfigureLockOverlay();
         _lastActivityUtc = DateTime.UtcNow;
 
+#if DEBUG
         var skipUnlock = new DebugPreferences().Load().SkipUnlock;
+#else
+        var skipUnlock = false;
+#endif
         if (_hasUnlockMethod && !skipUnlock)
             Lock();
-        // else: keep PageHost collapsed until first-run wizard / debug auto-unlock completes
+        // else: keep PageHost collapsed until first-run wizard / DEBUG skip-unlock completes
 
         var databaseReady = false;
         try
@@ -854,12 +858,14 @@ public partial class MainWindow : Window
         if (!_hasUnlockMethod)
             return;
 
-        // Developer skip-unlock: suppress auto-lock and manual lock while debugging.
+#if DEBUG
+        // Suppress auto-lock / manual lock while SkipUnlock is on.
         if (new DebugPreferences().Load().SkipUnlock)
         {
             LoggingConfiguration.LogDebug("Lock skipped — SkipUnlock debug preference is on.", nameof(MainWindow));
             return;
         }
+#endif
 
         _locked = true;
         _codesMasked = false;

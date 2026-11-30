@@ -2,7 +2,7 @@
 
 **Status:** Done (initial implementation)  
 **Depends on:** Phases A–C, E–F  
-**Next phase:** —
+**Next phase:** [H.md](H.md) — Hardening
 
 ## Goal
 

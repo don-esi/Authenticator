@@ -10,8 +10,8 @@ public sealed class DebugPreferencesState
     public bool DeveloperMode { get; set; }
 
     /// <summary>
-    /// When true, skip PIN/Yubi/Hello at startup and auto-lock — unwrap DEK from the
-    /// DPAPI-protected lock file (dev/debug only; still bound to this Windows user).
+    /// When true, skip PIN/Yubi/Hello at startup and auto-lock.
+    /// Callers must gate with #if DEBUG — Release ignores this flag.
     /// </summary>
     public bool SkipUnlock { get; set; }
 }

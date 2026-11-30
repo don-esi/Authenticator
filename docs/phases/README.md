@@ -2,16 +2,16 @@
 
 Product: local-first **WPF** app for **TOTP 2FA codes** and a **shared SQL Express password vault**, with provider sync/reconcile and (WIP) browser autofill. Stack: `Authenticator.Wpf` code-behind (**no MVVM**). Google Authenticator *export* import is supported; there is no Google sign-in / cloud identity.
 
-**Roadmap status:** Phases **A → C, E → G are complete.** There is no Phase H yet. Work from here is **maintenance / polish** (pick a focused chat, not a new lettered phase unless scope warrants one).
+**Roadmap status:** Phases **A → C, E → G are complete.** Active next phase: **[H — Hardening](H.md)** (bridge auth, SkipUnlock gate, auto-lock, Join/SQL trust). Other polish stays ad-hoc unless it fits an H slice.
 
 Consumer install: [README.md](../../README.md) · Build/dev: [BUILD.md](../../BUILD.md) · Releases: [CHANGELOG.md](../../CHANGELOG.md)
 
 ---
 
-## Order (historical)
+## Order
 
 ```
-A (Codes UX) → B (Interop) → C (Security) → E (Desktop) → F (Ship) → G (Shared Vault)
+A (Codes UX) → B (Interop) → C (Security) → E (Desktop) → F (Ship) → G (Shared Vault) → H (Hardening)
 ```
 
 Phase **D (Passwords)** was removed historically — vault work is **Phase G**, not a revival of D.
@@ -29,18 +29,19 @@ Phase **D (Passwords)** was removed historically — vault work is **Phase G**, 
 | **[E](E.md)** | Desktop convenience | Done | Tray, global hotkey, **dock-to-edge** red half-circle handle + flyout |
 | **[F](F.md)** | Ship | Done | Inno Setup, SQL Express bootstrap, versioning, first-run unlock/import |
 | **[G](G.md)** | Shared Vault | Done (initial) | Shared SQL SoR, providers, Diff/consolidate, autofill stack, Host/Join |
+| **[H](H.md)** | Hardening | Not started | Bridge auth, SkipUnlock gate, default auto-lock, Join/SQL/firewall trust, unlock hygiene |
 
-Detail, slices, and exit criteria live in each phase file. Prefer **one chat (or PR) per slice** when doing new lettered work; for polish, one focused theme per chat.
+Detail, slices, and exit criteria live in each phase file. Prefer **one chat (or PR) per slice**. For H, paste a **single-slice** starter from `H.md` (H1 first).
 
 ---
 
 ## How to start a work chat
 
 1. Open a **new** Agent chat on this repo.
-2. For unfinished lettered work: paste the **Starter prompt** from that phase file.
-3. For post-G polish: state the theme explicitly (e.g. “browser autofill reliability only”) and stay inside that scope.
-4. Do not open the next lettered phase until the current phase **Exit criteria** are met.
-5. When finishing, update that phase file’s **Status** / follow-ups (or this README’s next-steps list).
+2. For lettered work: paste a **Starter prompt** from that phase file (for **H**, prefer one slice: H1, H2, …).
+3. For ad-hoc polish outside H: state the theme explicitly and stay inside that scope.
+4. Do not start the next phase (or next H slice group) until the current exit criteria / slice is done — unless the user expands scope.
+5. When finishing, update that phase file’s **Status** table and checkboxes.
 
 ---
 
@@ -87,37 +88,30 @@ From Phase G triage — do not spend chats on these unless product priorities ch
 
 ---
 
-## Potential next steps (maintenance)
+## Potential next steps
 
-No required order. Prefer small chats. Highest-pain first based on current product feedback:
+### Active — Phase H (use these chats)
 
-### P0 — worth doing when it bites
-1. **Browser autofill reliability** — extension + native pipe + matching; README already marks WIP. Harden fill on common login forms, reconnect after lock, clearer failure UX.
-2. **Diff UX polish** — still awkward; try-selection (open site → test selected password before Apply) was parked as usable-but-rough.
-3. **Day-to-day friction** — empty states, copy, consolidate busy UX, dock/menu edge cases as they show up in real use.
+See **[H.md](H.md)** for full slice table, exit criteria, and copy-paste starters.
 
-### P1 — valuable, not urgent
-4. **Provider sync edge cases** — trash/recycle already skipped; more LastPass/KeePass write-back failures surfaced cleanly; import repair for older typed rows.
-5. **Join / Host docs in-app** — first Join discovery failures (Host app closed, firewall) explained in Settings copy.
-6. **Offline backup / reconnect** — queue reconcile stress-test when Shared drops mid-session.
-
-### P2 — later / optional new phase
-7. **Browser distribution** — store listing, signed XPI, reliable enterprise force-install (was deferred).
-8. **Extra code importers** — Aegis etc. (Phase B deferred) if someone needs them.
-9. **Product naming** — GitHub is `Authenticator`; marketing name still open if “Authenticator” feels too generic.
-10. **New lettered phase** — only if a coherent epic appears (e.g. “H — Autofill GA” or multi-user SQL auth). Don’t invent H for random polish.
-
-### Suggested chat starters
+Recommended order: **H1** (bridge auth) → **H2** (SkipUnlock) → **H3** (auto-lock default) → **H4–H6** (Join/SQL/firewall) → **H7–H8** (hygiene). Optional **H9** autofill reliability in parallel after H1.
 
 ```
-Browser autofill reliability only — D:\Source\Authenticator.
-Read docs/phases/README.md and G.md G10/G11 notes. Improve fill/match robustness; no store listing work.
+Phase H slice H1 only — Bridge auth for D:\Source\Authenticator.
+
+Read docs/phases/README.md and docs/phases/H.md (H1 notes).
+Authenticate the vault NativeHost/TCP bridge so other local processes cannot getCredentials without the session token. Invalidate on lock.
+WPF code-behind only; no MVVM. Update H.md when done.
 ```
 
-```
-Diff UX polish only — D:\Source\Authenticator.
-Read docs/phases/G.md Diff/reconcile section. Improve awkward flows; optional try-selection if it stays small.
-```
+### Outside H — ad-hoc polish
+
+1. **Diff UX polish** — still awkward; try-selection parked as usable-but-rough.
+2. **Day-to-day friction** — empty states, consolidate busy UX, dock/menu edge cases.
+3. **Provider sync edge cases** — write-back failure surfacing; import repair for older typed rows.
+4. **Product naming** — GitHub is `Authenticator`; marketing name still open.
+
+Still won’t-do: browser store listings, always-on discovery helper, Bitwarden/Dashlane interactive MFA, unify 2FA/vault folders.
 
 ---
 
@@ -130,6 +124,7 @@ Read docs/phases/G.md Diff/reconcile section. Improve awkward flows; optional tr
 | [C.md](C.md) | Encryption / Hello / idle lock |
 | [E.md](E.md) | Dock, tray, hotkey |
 | [F.md](F.md) | Installer / first-run / versioning |
-| [G.md](G.md) | Vault, providers, Diff/consolidate, autofill — **richest follow-up detail** |
+| [G.md](G.md) | Vault, providers, Diff/consolidate, autofill — reconcile rules / follow-ups |
+| [H.md](H.md) | **Active** hardening plan — bridge, unlock, Join/SQL, hygiene |
 
-G.md remains the source of truth for reconcile identity rules, provider commit invariants, and slice-level follow-ups.
+G.md remains the source of truth for reconcile identity rules and provider commit invariants. **H.md** is the active security hardening backlog.

@@ -9,6 +9,8 @@ Consumer install docs: [../README.md](../README.md). Dev overview: [../BUILD.md]
 
 ```powershell
 .\packaging\build-setup.ps1
+# Debug build (SkipUnlock etc.): AuthenticatorSetup-<ver>-debug.exe
+.\packaging\build-setup.ps1 -Configuration Debug
 ```
 
 Optional CRX pack (stable Chromium id `bfcajmeodjdgaomgpanlihipagjkmlih`) when `packaging\chrome-extension.pem` exists (gitignored — keep it **out** of `Authenticator.Browser` so Chrome Load unpacked does not warn). Regenerate with:

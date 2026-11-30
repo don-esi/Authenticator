@@ -317,12 +317,15 @@ public sealed class LockCredentialStore
     }
 
     /// <summary>
-    /// Debug/dev auto-unlock: unwrap DEK from Hello or Yubi wraps already in the DPAPI lock file
-    /// without PIN entry, OTP, or Hello consent. Returns false when only PIN is configured
-    /// (PIN KEK is not stored) or no wraps exist yet.
+    /// DEBUG-only auto-unlock: unwrap DEK from Hello or Yubi wraps already in the DPAPI lock file
+    /// without PIN entry, OTP, or Hello consent. Always returns false in Release.
+    /// Returns false when only PIN is configured (PIN KEK is not stored) or no wraps exist yet.
     /// </summary>
     public bool TryUnlockForDebug(VaultKeyService? keys = null)
     {
+#if !DEBUG
+        return false;
+#else
         keys ??= VaultKeyService.Instance;
         if (keys.IsUnlocked)
             return true;
@@ -338,6 +341,7 @@ public sealed class LockCredentialStore
             return TryUnlockWithYubi(keys);
 
         return false;
+#endif
     }
 
     public void ClearHello()

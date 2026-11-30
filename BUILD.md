@@ -39,6 +39,14 @@ From repo root:
 
 Output: `packaging\dist\AuthenticatorSetup-<version>.exe` (version comes from `Authenticator.Wpf.csproj`).
 
+Debug Setup (DEBUG constants on — Skip unlock available; filename postfix `-debug`):
+
+```powershell
+.\packaging\build-setup.ps1 -Configuration Debug
+```
+
+Output: `packaging\dist\AuthenticatorSetup-<version>-debug.exe`.
+
 Details (CRX pack, native host, Express bootstrap, upgrade behavior): [packaging/README.md](packaging/README.md).
 
 ## Solution layout

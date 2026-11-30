@@ -3,9 +3,14 @@
 .SYNOPSIS
   Publishes Authenticator.Wpf (self-contained win-x64), NativeHost, Browser extension,
   optionally packs a CRX, and compiles AuthenticatorSetup-*.exe with Inno Setup.
+
+.PARAMETER Configuration
+  Release (default) or Debug. Debug publishes with DEBUG defined (SkipUnlock available)
+  and names the installer AuthenticatorSetup-<version>-debug.exe.
 #>
 [CmdletBinding()]
 param(
+    [ValidateSet("Release", "Debug")]
     [string]$Configuration = "Release",
     [string]$Version = "",
     [string]$ChromeExtensionPem = ""
@@ -29,6 +34,13 @@ if (-not $Version) {
     if (-not $Version) { $Version = "1.0.0" }
 }
 
+# Debug Setup: keep DEBUG constants (SkipUnlock, etc.) and postfix version/filename with -debug.
+$isDebug = $Configuration -eq "Debug"
+if ($isDebug -and ($Version -notmatch '(?i)[-.]debug$')) {
+    $Version = "$Version-debug"
+}
+
+Write-Host "Configuration: $Configuration"
 Write-Host "Version: $Version"
 Write-Host "Publishing self-contained win-x64 to $PublishDir ..."
 
@@ -36,12 +48,17 @@ if (Test-Path $PublishDir) {
     Remove-Item $PublishDir -Recurse -Force
 }
 
+# -c Debug already defines the DEBUG constant (SkipUnlock, etc.).
+$numericVersion = $Version -replace '(?i)-debug$', ''
+
 dotnet publish $Project `
     -c $Configuration `
     -r win-x64 `
     --self-contained true `
     -p:PublishSingleFile=false `
     -p:IncludeNativeLibrariesForSelfExtract=true `
+    -p:Version=$numericVersion `
+    -p:InformationalVersion=$Version `
     -o $PublishDir
 
 if ($LASTEXITCODE -ne 0) {
@@ -56,6 +73,7 @@ dotnet publish $NativeHostProject `
     --self-contained true `
     -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `
+    -p:InformationalVersion=$Version `
     -o $NativeHostPublish
 
 if ($LASTEXITCODE -ne 0) {
