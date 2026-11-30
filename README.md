@@ -1,6 +1,6 @@
 # Authenticator
 
-Local-first **WPF** authenticator for Windows: TOTP codes and a shared **SQL Express** password vault that syncs and reconciles across LastPass, KeePass, and other providers (Diff/consolidate, write-back), plus browser autofill.
+Local-first **WPF** authenticator for Windows: TOTP codes and a shared **SQL Express** password vault that syncs and reconciles across LastPass, KeePass, and other providers (Diff/consolidate, write-back). Browser autofill is available but still **work in progress**.
 
 **Current release:** [1.2.0](https://github.com/don-esi/Authenticator/releases)
 
@@ -9,7 +9,7 @@ Local-first **WPF** authenticator for Windows: TOTP codes and a shared **SQL Exp
 - Windows 10 version 2004+ (build 19041) or Windows 11
 - **SQL Server Express** (Setup installs `SQLEXPRESS` when missing on **Host** installs; **Join** clients use the shared host)
 - Optional: Windows Hello, YubiKey (OTP wedge)
-- Optional: Chrome / Edge / Firefox for vault autofill (extension + native host ship with Setup)
+- Optional: Chrome / Edge / Firefox for vault autofill (extension + native host ship with Setup; autofill is WIP)
 
 ## Install
 
@@ -22,7 +22,7 @@ Most people only need the Setup from Releases — you do **not** need Inno Setup
    - **Join** — client PC; skips Express and connects via LAN discovery or Settings
    - **Local-only** — private Express on this PC only
 4. Launch Authenticator → first-run unlock (PIN and/or Windows Hello) → optional backup import.
-5. Browser autofill: Settings → Browser autofill, or Load unpacked from `{install}\Browser` if force-install did not apply.
+5. Browser autofill (WIP — not 100% reliable yet): Settings → Browser autofill, or Load unpacked from `{install}\Browser` if force-install did not apply.
 
 Default connection after Host install:
 
@@ -40,7 +40,7 @@ Run the newer `AuthenticatorSetup-*.exe` (accept UAC if prompted). Setup replace
 - **Shared vault:** multi-machine SQL Express SoR, offline encrypted backup, VDEK recovery enroll
 - **Provider sync:** Connect / Import / Sync with LastPass (live + OTP), KeePass `.kdbx` write-back, and other managers via JSON façade — Shared vault is the hub
 - **Reconcile:** Diff (per-field Apply + history undo), Consolidate duplicates so linked vaults match
-- **Autofill:** desktop auto-fill/login + Chrome/Edge/Firefox extension via native messaging
+- **Autofill:** desktop auto-fill/login; browser extension via native messaging (**WIP** — works on many sites, not rock-solid yet)
 - **Codes interop:** JSON import/export; Google Authenticator migration *export* import
 
 ## Data layout
