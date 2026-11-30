@@ -8,12 +8,18 @@ namespace Authenticator.Services;
 public sealed class OfflineVaultService
 {
     private readonly ISecretProtector _secrets;
+    private readonly string? _dbPath;
     private static readonly string SeedFingerprintPath = CreateSeedFingerprintPath();
 
-    public OfflineVaultService(ISecretProtector? secrets = null)
+    public OfflineVaultService(ISecretProtector? secrets = null, string? dbPath = null)
     {
         _secrets = secrets ?? new SecretProtector();
+        _dbPath = dbPath;
     }
+
+    private OfflineVaultDbContext CreateDb() => new(_dbPath);
+
+    private string ResolveDbPath() => _dbPath ?? ConnectionConfig.OfflineStorePath;
 
     private static string CreateSeedFingerprintPath()
     {
@@ -26,7 +32,12 @@ public sealed class OfflineVaultService
 
     public async Task EnsureCreatedAsync(CancellationToken ct = default)
     {
-        await using var db = new OfflineVaultDbContext();
+        var path = ResolveDbPath();
+        // Fast path: existing DB already provisioned for this schema version.
+        if (File.Exists(path) && OfflineSchemaCheckpoint.IsCurrent(path))
+            return;
+
+        await using var db = CreateDb();
         await db.Database.EnsureCreatedAsync(ct);
         await EnsureLastUsedAtColumnAsync(db, ct);
         await EnsureAutoFillColumnsAsync(db, ct);
@@ -36,6 +47,7 @@ public sealed class OfflineVaultService
         await EnsureReconcileHistoryTableAsync(db, ct);
         await EnsureSuppressedExternalOriginsTableAsync(db, ct);
         await BackfillOriginProviderAsync(db, ct);
+        OfflineSchemaCheckpoint.MarkCurrent(path);
     }
 
     private static async Task EnsureOriginProviderColumnAsync(OfflineVaultDbContext db, CancellationToken ct)
@@ -238,7 +250,7 @@ public sealed class OfflineVaultService
         try
         {
             await EnsureCreatedAsync(ct);
-            await using var db = new OfflineVaultDbContext();
+            await using var db = CreateDb();
             var item = await db.VaultItems.FirstOrDefaultAsync(i => i.Id == id, ct);
             if (item is null)
                 return;
@@ -254,7 +266,7 @@ public sealed class OfflineVaultService
     public async Task SetFavoriteAsync(Guid id, bool favorite, DateTime modifiedAtUtc, CancellationToken ct = default)
     {
         await EnsureCreatedAsync(ct);
-        await using var db = new OfflineVaultDbContext();
+        await using var db = CreateDb();
         var item = await db.VaultItems.FirstOrDefaultAsync(i => i.Id == id, ct);
         if (item is null)
             return;
@@ -283,7 +295,7 @@ public sealed class OfflineVaultService
                 return;
             }
 
-            await using var local = new OfflineVaultDbContext();
+            await using var local = CreateDb();
 
             var accounts = await shared.Accounts.AsNoTracking().Where(a => !a.IsDeleted).ToListAsync(ct);
             var folders = await shared.Folders.AsNoTracking().ToListAsync(ct);
@@ -413,7 +425,7 @@ public sealed class OfflineVaultService
         try
         {
             await EnsureCreatedAsync(ct);
-            await using var local = new OfflineVaultDbContext();
+            await using var local = CreateDb();
             var existing = await local.VaultItems.FirstOrDefaultAsync(i => i.Id == item.Id, ct);
             if (existing is null)
                 local.VaultItems.Add(CloneItem(item));
@@ -430,7 +442,7 @@ public sealed class OfflineVaultService
     public async Task<List<VaultItem>> GetItemsAsync(bool favoritesOnly, bool includeDeleted, CancellationToken ct)
     {
         await EnsureCreatedAsync(ct);
-        await using var db = new OfflineVaultDbContext();
+        await using var db = CreateDb();
         var q = db.VaultItems.Include(i => i.CustomFields).Include(i => i.ExternalLinks).AsQueryable();
         if (!includeDeleted) q = q.Where(i => !i.IsDeleted);
         if (favoritesOnly) q = q.Where(i => i.IsFavorite);
@@ -443,7 +455,7 @@ public sealed class OfflineVaultService
     public async Task<VaultItem?> GetByIdAsync(Guid id, CancellationToken ct)
     {
         await EnsureCreatedAsync(ct);
-        await using var db = new OfflineVaultDbContext();
+        await using var db = CreateDb();
         return await db.VaultItems.Include(i => i.CustomFields).Include(i => i.ExternalLinks)
             .FirstOrDefaultAsync(i => i.Id == id, ct);
     }
@@ -451,7 +463,7 @@ public sealed class OfflineVaultService
     public async Task<VaultItem> SaveAsync(VaultItem item, bool queueChange, CancellationToken ct)
     {
         await EnsureCreatedAsync(ct);
-        await using var db = new OfflineVaultDbContext();
+        await using var db = CreateDb();
         var existing = await db.VaultItems.FirstOrDefaultAsync(i => i.Id == item.Id, ct);
         if (existing is null)
             db.VaultItems.Add(CloneItem(item));
@@ -493,7 +505,7 @@ public sealed class OfflineVaultService
     public async Task DeleteAsync(Guid id, bool softDelete, CancellationToken ct)
     {
         await EnsureCreatedAsync(ct);
-        await using var db = new OfflineVaultDbContext();
+        await using var db = CreateDb();
         var item = await db.VaultItems.FirstOrDefaultAsync(i => i.Id == id, ct);
         if (item is null) return;
         if (softDelete)
@@ -517,14 +529,14 @@ public sealed class OfflineVaultService
     public async Task<List<VaultFolder>> GetFoldersAsync(CancellationToken ct)
     {
         await EnsureCreatedAsync(ct);
-        await using var db = new OfflineVaultDbContext();
+        await using var db = CreateDb();
         return await db.VaultFolders.OrderBy(f => f.Name).ToListAsync(ct);
     }
 
     public async Task<VaultFolder> SaveFolderAsync(VaultFolder folder, CancellationToken ct)
     {
         await EnsureCreatedAsync(ct);
-        await using var db = new OfflineVaultDbContext();
+        await using var db = CreateDb();
         if (folder.Id == 0) db.VaultFolders.Add(folder);
         else db.VaultFolders.Update(folder);
         await db.SaveChangesAsync(ct);
@@ -537,7 +549,7 @@ public sealed class OfflineVaultService
             return 0;
 
         await EnsureCreatedAsync(ct);
-        await using var local = new OfflineVaultDbContext();
+        await using var local = CreateDb();
         var pending = await local.OfflineChangeQueue
             .Where(q => !q.Applied)
             .OrderBy(q => q.CreatedAtUtc)
