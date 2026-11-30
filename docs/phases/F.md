@@ -23,8 +23,8 @@ Order: **F1 → F2 → F3**.
 
 - `packaging/Authenticator.iss`, `packaging/build-setup.ps1`
 - `Authenticator.Wpf/Data/ConnectionConfig.cs`, `AuthenticatorDbContext.cs`
-- `Authenticator.Wpf/FirstRunWindow.xaml(.cs)`
-- `App.xaml.cs` / `MainWindow.xaml.cs` first-run gating
+- `Authenticator.Wpf/Views/Shell/FirstRunWindow.xaml(.cs)`
+- `App.xaml.cs` / `Views/Shell/MainWindow.xaml.cs` first-run gating
 - `docs/phases/README.md` + README.md accuracy (WPF, not stale WinUI claims)
 
 ## Exit criteria

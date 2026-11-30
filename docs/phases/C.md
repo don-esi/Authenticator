@@ -20,12 +20,12 @@ Order: **C1 → C2 → C3**.
 
 ## Key files
 
-- `Authenticator.Wpf/Services/LockCredentialStore.cs`
-- `Authenticator.Wpf/Services/VaultKeyService.cs`
-- `Authenticator.Wpf/Services/SecretProtector.cs`
+- `Authenticator.Crypto/LockCredentialStore.cs`
+- `Authenticator.Crypto/VaultKeyService.cs`
+- `Authenticator.Crypto/SecretProtector.cs`
 - `Authenticator.Wpf/Services/SecretMigrationService.cs`
 - `Authenticator.Wpf/Services/WindowsHelloUnlockService.cs`
-- `Authenticator.Wpf/MainWindow.xaml(.cs)` (lock overlay)
+- `Authenticator.Wpf/Views/Shell/MainWindow.xaml(.cs)` (lock overlay)
 - `Authenticator.Wpf/Services/YubiKeyUnlockService.cs`
 - `Authenticator.Wpf/Data/*`, `DatabaseService`, `DatabaseInitializer`
 - Settings unlock UI in `SettingsView`

@@ -34,7 +34,7 @@ Reuse/extend existing stubs: `AppSettings.WindowDockPosition`, `IsWindowCollapse
 
 ## Key files
 
-- `Authenticator.Wpf/MainWindow.xaml(.cs)`, `App.xaml(.cs)`
+- `Authenticator.Wpf/Views/Shell/MainWindow.xaml(.cs)`, `App.xaml(.cs)`
 - New dock handle window/control as needed (separate transparent tool window is OK)
 - `Authenticator.Wpf/Data/Models/AppSettings.cs`, `SettingsService`
 - `SettingsView` for dock / tray / hotkey toggles

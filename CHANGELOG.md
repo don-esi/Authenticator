@@ -2,6 +2,17 @@
 
 All notable changes to Authenticator are documented here.
 
+## [Unreleased]
+
+### Added
+
+- `Authenticator.Tests` — crypto effectiveness (RFC 6238 TOTP, AES-GCM seal, PIN/recovery unlock) and performance-budget suite.
+
+### Changed
+
+- WPF UI organized under `Views/` (`Shell`, `Codes`, `Vault`/`Reconcile`, `Providers`, `Settings`); large vault/import/reconcile modules split into focused partials.
+- Common WPF usings centralized in `GlobalUsings.cs`.
+
 ## [1.2.0] — 2026-11-29
 
 ### Added

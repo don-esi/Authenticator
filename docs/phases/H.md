@@ -42,12 +42,13 @@ Full review narrative lived in the Security Review chat; do not re-litigate VDEK
 
 ## Key files (starting points)
 
-- Bridge: `Authenticator.Wpf` `VaultNativePipeServer`, `Authenticator.NativeHost/Program.cs`, `Authenticator.Browser` background
-- Unlock/debug: `DebugPreferences.cs`, `LockCredentialStore.cs`, `MainWindow.xaml.cs`, Settings debug UI
-- Auto-lock: `AppSettings` / idle lock paths in `MainWindow`
-- Discovery/Join: `SqlDiscoveryService.cs`, `ConnectionConfig.cs`, Settings discovery UX, `VaultCrypto` fingerprint
+- Bridge: `Services/VaultNativePipeServer.cs`, `Authenticator.NativeHost/Program.cs`, `Authenticator.Browser` background
+- Unlock/debug: `Services/DebugPreferences.cs`, `Authenticator.Crypto/LockCredentialStore.cs`, `Views/Shell/MainWindow.xaml.cs`, `Views/Settings/SettingsView` debug UI
+- Auto-lock: `AppSettings` / idle lock paths in `Views/Shell/MainWindow`
+- Discovery/Join: `Services/SqlDiscoveryService.cs`, `Data/ConnectionConfig.cs`, Settings discovery UX, `VaultCrypto` fingerprint
 - SQL/TLS: connection string builders (`TrustServerCertificate`), `packaging/Authenticator.iss` firewall/`TCPENABLED`
 - Offline: `OfflineVaultDbContext`, README / BUILD wording
+- Tests: `Authenticator.Tests` (crypto effectiveness + performance budgets)
 
 ## Slice notes
 
@@ -103,7 +104,8 @@ Full review narrative lived in the Security Review chat; do not re-litigate VDEK
 
 ## Follow-ups
 
-- **H2 (done):** Skip unlock gated with `#if DEBUG` (MainWindow, Settings, `TryUnlockForDebug`).
+- **H2 (done):** Skip unlock gated with `#if DEBUG` (`Views/Shell/MainWindow`, `Views/Settings/SettingsView`, `TryUnlockForDebug`).
+- **Tests:** `Authenticator.Tests` covers crypto effectiveness / performance budgets (ad-hoc; not an H slice).
 
 ## Starter prompts (paste into a **new** chat)
 

@@ -69,9 +69,11 @@ dotnet test Authenticator.Tests\Authenticator.Tests.csproj --filter Category=Per
 | Path | Role |
 |------|------|
 | `Authenticator.Wpf` | Main WPF app (code-behind; no MVVM) |
+| `Authenticator.Wpf/Views/` | UI tree: `Shell`, `Codes`, `Vault` (+ `Reconcile`), `Providers`, `Settings` |
+| `Authenticator.Wpf/GlobalUsings.cs` | Shared WPF / project usings |
 | `Authenticator.Crypto` | TOTP / vault crypto helpers |
 | `Authenticator.Tests` | Unit + performance-budget suite |
 | `Authenticator.NativeHost` | Browser native messaging host |
 | `Authenticator.Browser` | Chrome / Edge / Firefox extension (unpacked) |
 | `packaging/` | Inno script + `build-setup.ps1` |
-| `docs/phases/` | Phase handoffs (A–G done) |
+| `docs/phases/` | Phase handoffs (A–G done; **H** active) |

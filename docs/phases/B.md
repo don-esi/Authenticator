@@ -20,9 +20,9 @@ Order: **B1 → B2 → (B3 if requested)**.
 
 ## Key files
 
-- `Authenticator.Wpf/SettingsView.xaml(.cs)` (current import/export)
+- `Authenticator.Wpf/Views/Settings/SettingsView.xaml(.cs)` (current import/export)
 - `Authenticator.Wpf/Services/DatabaseService.cs`
-- `Authenticator.Wpf/Services/QrCodeService.cs` / `AddAccountWindow` / `QrCaptureWindow`
+- `Authenticator.Wpf/Services/QrCodeService.cs` / `Views/Codes/AddAccountWindow` / `Views/Codes/QrCaptureWindow`
 - `Authenticator.Wpf/Services/GoogleMigrationParser.cs`
 
 ## Exit criteria

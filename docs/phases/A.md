@@ -21,12 +21,12 @@ Suggested order: **A1 → A2 → A4 → A3** (theme can slip later if needed).
 
 ## Key files
 
-- `Authenticator.Wpf/CodesView.xaml(.cs)`
+- `Authenticator.Wpf/Views/Codes/CodesView.xaml(.cs)`
 - `Authenticator.Wpf/Services/CodesUiPreferences.cs`
 - `Authenticator.Wpf/Services/ThemeService.cs`
 - `Authenticator.Wpf/Data/Models/Account.cs` (`IsFavorite`)
 - `Authenticator.Wpf/Services/SettingsService.cs` / `AppSettings` (window/auto-lock only; mask/theme live in LocalAppData prefs — no DB migration)
-- `Authenticator.Wpf/MainWindow.xaml(.cs)`, `App.xaml`
+- `Authenticator.Wpf/Views/Shell/MainWindow.xaml(.cs)`, `App.xaml`
 
 ## Exit criteria
 
