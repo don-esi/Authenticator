@@ -49,12 +49,28 @@ Output: `packaging\dist\AuthenticatorSetup-<version>-debug.exe`.
 
 Details (CRX pack, native host, Express bootstrap, upgrade behavior): [packaging/README.md](packaging/README.md).
 
+## Tests
+
+```powershell
+dotnet test Authenticator.Tests\Authenticator.Tests.csproj -c Release
+```
+
+Filter by trait:
+
+```powershell
+dotnet test Authenticator.Tests\Authenticator.Tests.csproj --filter Category=Effectiveness -v n
+dotnet test Authenticator.Tests\Authenticator.Tests.csproj --filter Category=Performance -v n
+```
+
+`Authenticator.Tests` covers crypto effectiveness (RFC 6238 TOTP, AES-GCM field seal, PIN/recovery wrap, unlock store) plus latency budgets and domain/password helpers. Pure WPF helpers (`VaultDomain`, `PasswordGeneratorService`) are linked into the test project so the suite does not pull Syncfusion/SQL.
+
 ## Solution layout
 
 | Path | Role |
 |------|------|
 | `Authenticator.Wpf` | Main WPF app (code-behind; no MVVM) |
 | `Authenticator.Crypto` | TOTP / vault crypto helpers |
+| `Authenticator.Tests` | Unit + performance-budget suite |
 | `Authenticator.NativeHost` | Browser native messaging host |
 | `Authenticator.Browser` | Chrome / Edge / Firefox extension (unpacked) |
 | `packaging/` | Inno script + `build-setup.ps1` |

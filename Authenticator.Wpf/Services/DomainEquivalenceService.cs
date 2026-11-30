@@ -235,34 +235,3 @@ public sealed class DomainEquivalenceService
     private static bool LooksLikeJsonArray(string? text) =>
         !string.IsNullOrWhiteSpace(text) && text.TrimStart().StartsWith('[');
 }
-
-/// <summary>Immutable host-group lookup used by <see cref="VaultDomain"/> scoring.</summary>
-public sealed class DomainEquivalenceSnapshot
-{
-    public static DomainEquivalenceSnapshot Empty { get; } = new(Array.Empty<HashSet<string>>());
-
-    private readonly List<HashSet<string>> _groups;
-
-    public DomainEquivalenceSnapshot(IEnumerable<HashSet<string>> groups)
-    {
-        _groups = groups.ToList();
-    }
-
-    public bool AreEquivalent(string? a, string? b)
-    {
-        var left = VaultDomain.NormalizeDomain(a);
-        var right = VaultDomain.NormalizeDomain(b);
-        if (left is null || right is null)
-            return false;
-        if (string.Equals(left, right, StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        foreach (var g in _groups)
-        {
-            if (g.Contains(left) && g.Contains(right))
-                return true;
-        }
-
-        return false;
-    }
-}

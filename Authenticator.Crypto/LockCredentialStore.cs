@@ -67,12 +67,21 @@ public sealed class LockCredentialStore
     private LockCredentials? _cached;
 
     public LockCredentialStore()
-    {
-        var folder = Path.Combine(
+        : this(Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Authenticator");
-        Directory.CreateDirectory(folder);
-        _path = Path.Combine(folder, "lock-credentials.bin");
+            "Authenticator",
+            "lock-credentials.bin"))
+    {
+    }
+
+    /// <summary>Creates a store backed by an explicit file path (unit tests / isolated profiles).</summary>
+    public LockCredentialStore(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var folder = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(folder))
+            Directory.CreateDirectory(folder);
+        _path = path;
     }
 
     public LockCredentials Load()

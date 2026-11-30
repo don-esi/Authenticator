@@ -47,7 +47,18 @@ public static class TotpGenerator
         return (int)Math.Ceiling(remaining * 1000.0) + 75;
     }
 
-    public static string? TryGenerate(string? secretKey, string? algorithm, int digits, int period)
+    public static string? TryGenerate(string? secretKey, string? algorithm, int digits, int period) =>
+        TryGenerate(secretKey, algorithm, digits, period, utcTimestamp: null);
+
+    /// <summary>
+    /// Generates a TOTP at a fixed UTC instant (for tests / deterministic verification).
+    /// </summary>
+    public static string? TryGenerate(
+        string? secretKey,
+        string? algorithm,
+        int digits,
+        int period,
+        DateTime? utcTimestamp)
     {
         if (string.IsNullOrWhiteSpace(secretKey))
             return null;
@@ -61,7 +72,9 @@ public static class TotpGenerator
 
             var secret = NormalizeSecret(secretKey);
             var totp = new Totp(secret, step: period, mode: ParseMode(algorithm), totpSize: digits);
-            var code = totp.ComputeTotp();
+            var code = utcTimestamp is null
+                ? totp.ComputeTotp()
+                : totp.ComputeTotp(DateTime.SpecifyKind(utcTimestamp.Value, DateTimeKind.Utc));
             return string.IsNullOrEmpty(code) ? null : code;
         }
         catch
