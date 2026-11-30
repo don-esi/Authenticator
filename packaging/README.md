@@ -1,5 +1,7 @@
 # Packaging
 
+Consumer install docs: [../README.md](../README.md). Dev overview: [../BUILD.md](../BUILD.md).
+
 ## Build Setup.exe
 
 1. Install [Inno Setup 6.4+ / 7](https://jrsoftware.org/isinfo.php) (needs `DownloadTemporaryFile`). Per-user and Program Files installs are detected.
@@ -26,7 +28,7 @@ Output: `packaging\dist\AuthenticatorSetup-<version>.exe`
 - Publishes `Authenticator.Wpf` self-contained `win-x64` into `packaging\publish\`
 - Publishes `Authenticator.NativeHost` → `publish\NativeHost\`
 - Copies unpacked browser extension → `publish\Browser\` (and packs `AuthenticatorVault.crx` when a PEM is provided)
-- Setup requires administrator rights
+- Setup declares `PrivilegesRequired=admin` so Windows shows a UAC prompt; you do not need to manually “Run as administrator”
 - On start: silently uninstalls any previous Authenticator install with the same AppId (`InitializeSetup`), clears `{app}\Browser` / `{app}\NativeHost`, then installs a clean tree including the extension and native host
 - Post-install: registers native messaging (Chrome/Edge/Firefox HKCU) and **best-effort** HKLM `ExtensionInstallForcelist` when a CRX exists (`file://` update URLs are often ignored on consumer Chrome — Load unpacked from `{app}\Browser` remains the fallback)
 - If **any** local SQL Server instance/service is already present (default or named, including non-`SQLEXPRESS`), skips Express download/install
