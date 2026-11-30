@@ -94,7 +94,8 @@ internal static class ProviderItemTypes
             return true;
         }
 
-        if (compact is "creditcard" or "card" or "paymentcard")
+        if (compact is "creditcard" or "card" or "paymentcard"
+            or "amex" or "americanexpress" or "mastercard" or "visa")
         {
             type = VaultItemType.CreditCard;
             return true;
@@ -178,7 +179,7 @@ internal static class ProviderItemTypes
             return true;
         }
 
-        if (compact is "other")
+        if (compact is "other" or "socialsecurity" or "ssn")
         {
             type = VaultItemType.Other;
             return true;

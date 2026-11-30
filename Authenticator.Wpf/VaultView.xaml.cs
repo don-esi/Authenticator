@@ -572,19 +572,7 @@ public partial class VaultView : UserControl
         _ => ""
     };
 
-    private static string FormatEntryType(VaultItemType type) => type switch
-    {
-        VaultItemType.SecureNote => "Secure note",
-        VaultItemType.CreditCard => "Credit card",
-        VaultItemType.BankAccount => "Bank account",
-        VaultItemType.EmailAccount => "Email account",
-        VaultItemType.InstantMessenger => "Instant messenger",
-        VaultItemType.SshKey => "SSH key",
-        VaultItemType.DriverLicense => "Driver license",
-        VaultItemType.HealthInsurance => "Health insurance",
-        VaultItemType.Other => "Other",
-        _ => type.ToString()
-    };
+    private static string FormatEntryType(VaultItemType type) => VaultItemDisplay.FormatEntryType(type);
 
     private static string NormalizeDomain(string host)
     {
@@ -1013,6 +1001,23 @@ public partial class VaultView : UserControl
             return;
         CopyPassword(row);
         e.Handled = true;
+    }
+
+    private void OpenCard_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: VaultRow row })
+            return;
+        e.Handled = true;
+        CloseOpenSlide();
+        _ = OpenCardAsync(row.Id);
+    }
+
+    private async Task OpenCardAsync(Guid itemId)
+    {
+        await VaultItemCardWindow.ShowForAsync(
+            itemId,
+            Window.GetWindow(this),
+            onChanged: () => _ = ReloadAsync());
     }
 
     /// <summary>
@@ -1714,6 +1719,7 @@ public partial class VaultView : UserControl
         private VaultItemType _itemType;
         private string _subtitle = "";
         private string _identity = "";
+        private string _typeLabel = "Login";
         private string _username = "";
         private string _sortTitle = "";
         private string _host = "";
@@ -1728,7 +1734,14 @@ public partial class VaultView : UserControl
         public VaultItemType ItemType
         {
             get => _itemType;
-            set { if (_itemType == value) return; _itemType = value; Notify(nameof(ItemType)); }
+            set
+            {
+                if (_itemType == value)
+                    return;
+                _itemType = value;
+                Notify(nameof(ItemType));
+                Notify(nameof(CopyPasswordVisible));
+            }
         }
         public string Subtitle
         {
@@ -1740,6 +1753,18 @@ public partial class VaultView : UserControl
             get => _identity;
             set { if (_identity == value) return; _identity = value; Notify(nameof(Identity)); }
         }
+        public string TypeLabel
+        {
+            get => _typeLabel;
+            set { if (_typeLabel == value) return; _typeLabel = value; Notify(nameof(TypeLabel)); }
+        }
+        /// <summary>Copy-password shortcut on the row — logins / wifi / credential-ish types.</summary>
+        public Visibility CopyPasswordVisible =>
+            ItemType is VaultItemType.Login or VaultItemType.Wifi or VaultItemType.Server
+                or VaultItemType.EmailAccount or VaultItemType.Database or VaultItemType.InstantMessenger
+                or VaultItemType.SshKey or VaultItemType.Membership
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         public string Username
         {
             get => _username;
@@ -1835,6 +1860,7 @@ public partial class VaultView : UserControl
             ItemType = other.ItemType;
             Subtitle = other.Subtitle;
             Identity = other.Identity;
+            TypeLabel = other.TypeLabel;
             Username = other.Username;
             SortTitle = other.SortTitle;
             Host = other.Host;
@@ -1853,6 +1879,7 @@ public partial class VaultView : UserControl
             HasMismatch = other.HasMismatch;
             BadgeGlyph = other.BadgeGlyph;
             BadgeBrush = other.BadgeBrush;
+            Notify(nameof(CopyPasswordVisible));
         }
 
         private void Notify(string name) =>
@@ -1864,8 +1891,15 @@ public partial class VaultView : UserControl
             var alts = VaultDomain.ParseDomainList(item.EquivalentDomains);
             var username = item.Username?.Trim() ?? "";
             var subtitle = !string.IsNullOrWhiteSpace(host) ? host : item.Title;
-            // Secondary line: username when present, otherwise host (never duplicate the title).
-            var identity = !string.IsNullOrWhiteSpace(username) ? username : host;
+            // Skip type chip on Login rows (majority) — still show for Address / Wi‑Fi / etc.
+            var typeLabel = item.ItemType == VaultItemType.Login
+                ? ""
+                : VaultItemDisplay.FormatEntryType(item.ItemType);
+            // Type-aware abbreviated secondary line (list path has no PayloadJson).
+            var identity = VaultItemDisplay.AbbreviatedDetail(item.ItemType, username, host, item.Url);
+            if (!string.IsNullOrEmpty(typeLabel) &&
+                string.Equals(identity, typeLabel, StringComparison.OrdinalIgnoreCase))
+                identity = ""; // avoid "Address · Address"
             var seed = string.IsNullOrWhiteSpace(item.Title) ? identity : item.Title;
             var blob = string.Join(' ',
                 item.Title,
@@ -1888,6 +1922,7 @@ public partial class VaultView : UserControl
                 ItemType = item.ItemType,
                 Subtitle = subtitle,
                 Identity = identity,
+                TypeLabel = typeLabel,
                 Username = username,
                 SortTitle = item.Title,
                 Host = host,

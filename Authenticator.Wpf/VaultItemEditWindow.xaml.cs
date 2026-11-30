@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
 using Authenticator.Data.Models;
 using Authenticator.Services;
 using Authenticator.Services.Providers;
@@ -10,11 +12,13 @@ public partial class VaultItemEditWindow : Window
     private readonly VaultItem _item;
     private readonly VaultItemService _vault = new();
     private readonly bool _isNew;
+    private readonly Dictionary<string, TextBox> _typedFieldBoxes = new(StringComparer.OrdinalIgnoreCase);
     private bool _passwordRevealed;
     private bool _passwordLoaded;
     private bool _passwordTouched;
     private bool _hasStoredPassword;
     private string? _sealedPassword;
+    private bool _suppressTypeChange;
 
     public VaultItemEditWindow(VaultItem item, bool isNew = false)
     {
@@ -30,14 +34,31 @@ public partial class VaultItemEditWindow : Window
             _hasStoredPassword = true;
         }
 
+        // Display-only repair for older LastPass imports (typed fields collapsed into Notes + http://sn).
+        // Persists on Save; Cancel leaves the stored row unchanged.
+        var display = new VaultItem
+        {
+            ItemType = item.ItemType,
+            Username = item.Username,
+            Password = item.Password,
+            Url = item.Url,
+            Notes = item.Notes,
+            PayloadJson = item.PayloadJson
+        };
+        VaultSecureNotePayload.NormalizeVaultItem(display);
+
+        _suppressTypeChange = true;
         foreach (VaultItemType t in Enum.GetValues(typeof(VaultItemType)))
             TypeBox.Items.Add(t);
-        TypeBox.SelectedItem = item.ItemType;
+        TypeBox.SelectedItem = display.ItemType != VaultItemType.Login ? display.ItemType : item.ItemType;
+        _suppressTypeChange = false;
+
         TitleBox.Text = item.Title;
-        UserBox.Text = item.Username ?? "";
-        UrlBox.Text = item.Url ?? "";
+        UserBox.Text = display.Username ?? item.Username ?? "";
+        var url = display.Url ?? item.Url ?? "";
+        UrlBox.Text = VaultSecureNotePayload.IsSentinelUrl(url) ? "" : url;
         EquivalentDomainsBox.Text = VaultDomain.FormatDomainList(VaultDomain.ParseDomainList(item.EquivalentDomains));
-        NotesBox.Text = item.Notes ?? "";
+        NotesBox.Text = display.Notes ?? "";
         TotpBox.Text = item.TotpSecret ?? "";
         LinkedBox.Text = item.LinkedAccountId?.ToString() ?? "";
         FavoriteCheck.IsChecked = item.IsFavorite;
@@ -45,6 +66,12 @@ public partial class VaultItemEditWindow : Window
         AutoLoginCheck.IsChecked = item.AllowAutoLogin;
         SyncAutoLoginEnabled();
         UpdateLinkedSourcesSummary(item);
+        var type = TypeBox.SelectedItem is VaultItemType selected ? selected : item.ItemType;
+        var payloadFields = VaultSecureNotePayload.DeserializeFields(display.PayloadJson);
+        if (type == VaultItemType.CreditCard)
+            payloadFields = VaultSecureNotePayload.ExpandCreditCardDates(payloadFields);
+        RebuildTypedFields(type, payloadFields);
+        ApplyTypeLayout(type);
 
         PassMasked.PasswordChanged += (_, _) =>
         {
@@ -63,6 +90,133 @@ public partial class VaultItemEditWindow : Window
         {
             UpdatePasswordPlaceholder();
         }
+    }
+
+    private void TypeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressTypeChange || TypeBox.SelectedItem is not VaultItemType type)
+            return;
+
+        var current = CollectTypedFieldsFromUi();
+        if (type == VaultItemType.CreditCard)
+            current = VaultSecureNotePayload.ExpandCreditCardDates(current);
+        RebuildTypedFields(type, current);
+        ApplyTypeLayout(type);
+    }
+
+    private void ApplyTypeLayout(VaultItemType type)
+    {
+        var loginish = VaultSecureNotePayload.UsesLoginCredentialPanel(type);
+        var isLogin = type == VaultItemType.Login;
+        var showTyped = type != VaultItemType.Login && type != VaultItemType.SecureNote
+                        || TypedFieldsHost.Children.Count > 0;
+
+        LoginFieldsPanel.Visibility = loginish || isLogin ? Visibility.Visible : Visibility.Collapsed;
+        UrlFieldsPanel.Visibility = isLogin ? Visibility.Visible : Visibility.Collapsed;
+        LoginExtrasPanel.Visibility = isLogin ? Visibility.Visible : Visibility.Collapsed;
+        AutoFillPanel.Visibility = isLogin ? Visibility.Visible : Visibility.Collapsed;
+        TypedFieldsPanel.Visibility = showTyped && type != VaultItemType.Login
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        UserLabel.Text = type == VaultItemType.Wifi ? "SSID / Username" : "Username";
+        TypedFieldsLabel.Text = type switch
+        {
+            VaultItemType.Address => "Address",
+            VaultItemType.Wifi => "Wi-Fi",
+            VaultItemType.CreditCard => "Card",
+            VaultItemType.BankAccount => "Bank",
+            _ => "Fields"
+        };
+
+        if (!isLogin)
+        {
+            AutoFillCheck.IsChecked = false;
+            AutoLoginCheck.IsChecked = false;
+        }
+    }
+
+    private void RebuildTypedFields(VaultItemType type, Dictionary<string, string> values)
+    {
+        TypedFieldsHost.Children.Clear();
+        _typedFieldBoxes.Clear();
+
+        if (type == VaultItemType.Login)
+            return;
+
+        var names = new List<string>();
+        foreach (var name in VaultSecureNotePayload.TemplateFieldsFor(type))
+        {
+            if (!names.Contains(name, StringComparer.OrdinalIgnoreCase))
+                names.Add(name);
+        }
+
+        foreach (var key in values.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!names.Contains(key, StringComparer.OrdinalIgnoreCase))
+                names.Add(key);
+        }
+
+        // Wifi / credential types already expose Password in the login panel — skip duplicate.
+        if (VaultSecureNotePayload.UsesLoginCredentialPanel(type))
+        {
+            names.RemoveAll(n =>
+                n.Equals("Password", StringComparison.OrdinalIgnoreCase) ||
+                n.Equals("Passphrase", StringComparison.OrdinalIgnoreCase) ||
+                n.Equals("Username", StringComparison.OrdinalIgnoreCase) ||
+                (type == VaultItemType.Wifi && n.Equals("SSID", StringComparison.OrdinalIgnoreCase)) ||
+                (type is VaultItemType.Server or VaultItemType.Database &&
+                 n.Equals("Hostname", StringComparison.OrdinalIgnoreCase)));
+        }
+
+        foreach (var name in names)
+        {
+            values.TryGetValue(name, out var value);
+            // Show human phone numbers in the editor; raw LastPass JSON is still what we persist
+            // until the user edits the field.
+            var displayValue = string.IsNullOrWhiteSpace(value)
+                ? ""
+                : VaultItemDisplay.FormatFieldValue(name, value);
+            var label = new TextBlock
+            {
+                Text = name,
+                Style = (Style)FindResource("DialogLabel")
+            };
+            var box = new TextBox
+            {
+                Text = displayValue,
+                Style = (Style)FindResource("DialogInput"),
+                Margin = new Thickness(0, 0, 0, 12),
+                AcceptsReturn = name.Equals("Private Key", StringComparison.OrdinalIgnoreCase) ||
+                                name.Equals("Public Key", StringComparison.OrdinalIgnoreCase),
+                TextWrapping = name.Equals("Private Key", StringComparison.OrdinalIgnoreCase)
+                    ? TextWrapping.Wrap
+                    : TextWrapping.NoWrap,
+                MinHeight = name.Equals("Private Key", StringComparison.OrdinalIgnoreCase) ? 72 : 0,
+                VerticalContentAlignment = name.Equals("Private Key", StringComparison.OrdinalIgnoreCase)
+                    ? VerticalAlignment.Top
+                    : VerticalAlignment.Center,
+                ToolTip = VaultSecureNotePayload.IsSecretField(name) ? "Sensitive field" : null
+            };
+            AutomationProperties.SetName(box, name);
+            TypedFieldsHost.Children.Add(label);
+            TypedFieldsHost.Children.Add(box);
+            _typedFieldBoxes[name] = box;
+        }
+    }
+
+    private Dictionary<string, string> CollectTypedFieldsFromUi()
+    {
+        var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in _typedFieldBoxes)
+        {
+            var text = kv.Value.Text ?? "";
+            if (string.IsNullOrWhiteSpace(text))
+                continue;
+            fields[kv.Key] = text;
+        }
+
+        return fields;
     }
 
     private void AutoFillCheck_Changed(object sender, RoutedEventArgs e) => SyncAutoLoginEnabled();
@@ -165,13 +319,16 @@ public partial class VaultItemEditWindow : Window
         _item.ItemType = TypeBox.SelectedItem is VaultItemType t ? t : VaultItemType.Login;
         _item.Title = TitleBox.Text.Trim();
         _item.Username = UserBox.Text.Trim();
-        _item.Url = UrlBox.Text.Trim();
+        var urlText = UrlBox.Text.Trim();
+        _item.Url = VaultSecureNotePayload.IsSentinelUrl(urlText) || string.IsNullOrWhiteSpace(urlText)
+            ? null
+            : urlText;
         var alts = VaultDomain.ParseDomainList(EquivalentDomainsBox.Text);
         _item.EquivalentDomains = alts.Count == 0 ? null : VaultDomain.FormatDomainList(alts);
         _item.Notes = NotesBox.Text;
         _item.TotpSecret = string.IsNullOrWhiteSpace(TotpBox.Text) ? null : TotpBox.Text.Trim();
         _item.IsFavorite = FavoriteCheck.IsChecked == true;
-        _item.AllowAutoFill = AutoFillCheck.IsChecked == true;
+        _item.AllowAutoFill = _item.ItemType == VaultItemType.Login && AutoFillCheck.IsChecked == true;
         _item.AllowAutoLogin = _item.AllowAutoFill && AutoLoginCheck.IsChecked == true;
         if (int.TryParse(LinkedBox.Text.Trim(), out var linked))
             _item.LinkedAccountId = linked;
@@ -182,6 +339,11 @@ public partial class VaultItemEditWindow : Window
             _item.Password = _passwordRevealed ? PassPlain.Text : PassMasked.Password;
         else
             _item.Password = _sealedPassword;
+
+        if (_item.ItemType == VaultItemType.Login)
+            _item.PayloadJson = null;
+        else
+            VaultSecureNotePayload.ApplyFieldsToItem(_item, CollectTypedFieldsFromUi());
 
         if (string.IsNullOrWhiteSpace(_item.Title))
         {

@@ -25,6 +25,11 @@ public static class VaultDomain
         if (string.IsNullOrEmpty(raw))
             return null;
 
+        // LastPass secure-note sentinel — not a real host ("sn").
+        if (string.Equals(raw, "http://sn", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(raw, "https://sn", StringComparison.OrdinalIgnoreCase))
+            return null;
+
         // Bare host or host/path without scheme.
         if (!raw.Contains("://", StringComparison.Ordinal))
             raw = "https://" + raw;

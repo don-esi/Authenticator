@@ -653,8 +653,12 @@ public sealed class VaultImportService
         item.ItemType = entry.ItemType;
         item.Username = entry.Username;
         item.Password = entry.Password;
-        item.Url = entry.Url;
+        item.Url = VaultSecureNotePayload.IsSentinelUrl(entry.Url) ? null : entry.Url;
         item.Notes = entry.Notes;
+        if (entry.Fields.Count > 0)
+            VaultSecureNotePayload.ApplyFieldsToItem(item, entry.Fields);
+        else
+            VaultSecureNotePayload.NormalizeVaultItem(item);
         item.TotpSecret = string.IsNullOrWhiteSpace(entry.Totp) ? item.TotpSecret : entry.Totp;
         if (syncFavorites)
             item.IsFavorite = entry.IsFavorite;
@@ -691,8 +695,23 @@ public sealed class VaultImportService
             vault.Title = entry.Title;
         if (string.IsNullOrWhiteSpace(vault.Username))
             vault.Username = entry.Username;
-        if (string.IsNullOrWhiteSpace(vault.Url))
+        if (VaultSecureNotePayload.IsSentinelUrl(vault.Url))
+            vault.Url = null;
+        if (string.IsNullOrWhiteSpace(vault.Url) &&
+            !VaultSecureNotePayload.IsSentinelUrl(entry.Url) &&
+            !string.IsNullOrWhiteSpace(entry.Url))
             vault.Url = entry.Url;
+        if (string.IsNullOrWhiteSpace(vault.PayloadJson) && entry.Fields.Count > 0)
+        {
+            VaultSecureNotePayload.ApplyFieldsToItem(vault, entry.Fields);
+            // Replace collapsed LastPass Key:Value Notes with free-text from the provider.
+            if (VaultSecureNotePayload.HasLastPassNoteTypeMarker(vault.Notes) ||
+                string.IsNullOrWhiteSpace(vault.Notes))
+                vault.Notes = entry.Notes;
+        }
+        else
+            VaultSecureNotePayload.NormalizeVaultItem(vault);
+
         if (string.IsNullOrWhiteSpace(vault.Notes))
             vault.Notes = entry.Notes;
         if (string.IsNullOrWhiteSpace(vault.TotpSecret) && !string.IsNullOrWhiteSpace(entry.Totp))
@@ -1086,7 +1105,7 @@ public sealed class VaultImportService
                         continue;
                     }
 
-                    var created = ToProviderEntry(reloaded, externalId: "", canonicalPath);
+                    var created = ToProviderEntry(reloaded, externalId: "", canonicalPath, providerId);
                     var newId = await provider.CreateEntryAsync(created, ct);
                     var hash = VaultItemService.ContentHash(reloaded);
                     await UpsertLinkAsync(survivorId, providerId, newId, hash, mismatch: false, ct);
@@ -1549,7 +1568,7 @@ public sealed class VaultImportService
 
             try
             {
-                var pushed = ToProviderEntry(item, originId, path);
+                var pushed = ToProviderEntry(item, originId, path, link.Provider);
                 await provider.UpdateEntryAsync(pushed, ct);
                 // Keep Diff/scan cache aligned so a post-Apply reload does not re-flag this row.
                 ProviderSessionService.Instance.CacheRemoteEntry(link.Provider, pushed);
@@ -1571,20 +1590,41 @@ public sealed class VaultImportService
         return result;
     }
 
-    private static ProviderEntry ToProviderEntry(VaultItem item, string externalId, string? path = null) =>
-        new()
+    private static ProviderEntry ToProviderEntry(
+        VaultItem item,
+        string externalId,
+        string? path = null,
+        string? providerId = null)
+    {
+        var fields = VaultSecureNotePayload.DeserializeFields(item.PayloadJson);
+        var isLastPass = string.Equals(providerId, "LastPass", StringComparison.OrdinalIgnoreCase);
+        var typed = item.ItemType != VaultItemType.Login;
+
+        // Typed items: rebuild Key:Value note body so LastPass (and KeePass notes) keep structure.
+        var notes = typed
+            ? VaultSecureNotePayload.BuildLastPassNoteBody(item) ?? item.Notes
+            : item.Notes;
+
+        // LastPass requires http://sn for secure notes; Shared never stores that sentinel.
+        var url = isLastPass && typed
+            ? VaultSecureNotePayload.UrlForLastPassWriteBack(item)
+            : item.Url;
+
+        return new ProviderEntry
         {
             ExternalId = externalId,
             Title = item.Title ?? "",
             Username = item.Username,
             Password = item.Password,
-            Url = item.Url,
-            Notes = item.Notes,
+            Url = url,
+            Notes = notes,
             Totp = item.TotpSecret,
             Path = path,
             IsFavorite = item.IsFavorite,
-            ItemType = item.ItemType
+            ItemType = item.ItemType,
+            Fields = fields
         };
+    }
 
     private static async Task<ExternalLink?> GetLinkAsync(Guid itemId, string provider, CancellationToken ct)
     {

@@ -3,7 +3,7 @@
 	xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
 	Title="Vault item"
 	Width="480"
-	Height="600"
+	Height="640"
 	MinWidth="420"
 	MinHeight="480"
 	WindowStartupLocation="CenterOwner"
@@ -49,6 +49,7 @@
 						<ComboBox x:Name="TypeBox"
 							Style="{StaticResource DialogCombo}"
 							Margin="0,0,0,12"
+							SelectionChanged="TypeBox_SelectionChanged"
 							AutomationProperties.Name="Type" />
 
 						<TextBlock Text="Title" Style="{StaticResource DialogLabel}" />
@@ -57,75 +58,89 @@
 							Margin="0,0,0,12"
 							AutomationProperties.Name="Title" />
 
-						<TextBlock Text="Username" Style="{StaticResource DialogLabel}" />
-						<TextBox x:Name="UserBox"
-							Style="{StaticResource DialogInput}"
-							Margin="0,0,0,12"
-							AutomationProperties.Name="Username" />
-
-						<TextBlock Text="Password" Style="{StaticResource DialogLabel}" />
-						<Grid Margin="0,0,0,12">
-							<Grid.ColumnDefinitions>
-								<ColumnDefinition Width="*" />
-								<ColumnDefinition Width="Auto" />
-								<ColumnDefinition Width="Auto" />
-							</Grid.ColumnDefinitions>
-							<Grid>
-								<PasswordBox x:Name="PassMasked"
-									Style="{StaticResource DialogPassword}"
-									AutomationProperties.Name="Password" />
-								<!-- Shown when a stored password exists but is not yet revealed/edited. -->
-								<TextBlock x:Name="PassPlaceholder"
-									Text="••••••••••••"
-									Margin="10,0,0,0"
-									VerticalAlignment="Center"
-									IsHitTestVisible="False"
-									Visibility="Collapsed"
-									Foreground="{DynamicResource SecondaryTextBrush}" />
-							</Grid>
-							<TextBox x:Name="PassPlain"
+						<!-- Login / credential-shaped types -->
+						<StackPanel x:Name="LoginFieldsPanel">
+							<TextBlock x:Name="UserLabel" Text="Username" Style="{StaticResource DialogLabel}" />
+							<TextBox x:Name="UserBox"
 								Style="{StaticResource DialogInput}"
-								Visibility="Collapsed"
-								AutomationProperties.Name="Password (visible)" />
-							<Button x:Name="RevealPassButton"
-								Grid.Column="1"
-								Content="Reveal"
-								Margin="8,0,0,0"
-								Style="{StaticResource SecondaryButton}"
-								Click="RevealPass_Click"
-								ToolTip="Show password"
-								AutomationProperties.Name="Reveal password" />
-							<Button Grid.Column="2"
-								Content="Gen"
-								Margin="8,0,0,0"
-								Style="{StaticResource SecondaryButton}"
-								Click="Generate_Click"
-								ToolTip="Generate password"
-								AutomationProperties.Name="Generate password" />
-						</Grid>
+								Margin="0,0,0,12"
+								AutomationProperties.Name="Username" />
 
-						<TextBlock Text="URL" Style="{StaticResource DialogLabel}" />
-						<TextBox x:Name="UrlBox"
-							Style="{StaticResource DialogInput}"
-							Margin="0,0,0,12"
-							AutomationProperties.Name="URL" />
+							<TextBlock Text="Password" Style="{StaticResource DialogLabel}" />
+							<Grid Margin="0,0,0,12">
+								<Grid.ColumnDefinitions>
+									<ColumnDefinition Width="*" />
+									<ColumnDefinition Width="Auto" />
+									<ColumnDefinition Width="Auto" />
+								</Grid.ColumnDefinitions>
+								<Grid>
+									<PasswordBox x:Name="PassMasked"
+										Style="{StaticResource DialogPassword}"
+										AutomationProperties.Name="Password" />
+									<!-- Shown when a stored password exists but is not yet revealed/edited. -->
+									<TextBlock x:Name="PassPlaceholder"
+										Text="••••••••••••"
+										Margin="10,0,0,0"
+										VerticalAlignment="Center"
+										IsHitTestVisible="False"
+										Visibility="Collapsed"
+										Foreground="{DynamicResource SecondaryTextBrush}" />
+								</Grid>
+								<TextBox x:Name="PassPlain"
+									Style="{StaticResource DialogInput}"
+									Visibility="Collapsed"
+									AutomationProperties.Name="Password (visible)" />
+								<Button x:Name="RevealPassButton"
+									Grid.Column="1"
+									Content="Reveal"
+									Margin="8,0,0,0"
+									Style="{StaticResource SecondaryButton}"
+									Click="RevealPass_Click"
+									ToolTip="Show password"
+									AutomationProperties.Name="Reveal password" />
+								<Button Grid.Column="2"
+									Content="Gen"
+									Margin="8,0,0,0"
+									Style="{StaticResource SecondaryButton}"
+									Click="Generate_Click"
+									ToolTip="Generate password"
+									AutomationProperties.Name="Generate password" />
+							</Grid>
 
-						<TextBlock Text="Also match domains" Style="{StaticResource DialogLabel}" />
-						<TextBox x:Name="EquivalentDomainsBox"
-							Style="{StaticResource DialogInput}"
-							Height="64"
-							TextWrapping="Wrap"
-							AcceptsReturn="True"
-							VerticalScrollBarVisibility="Auto"
-							VerticalContentAlignment="Top"
-							Margin="0,0,0,4"
-							AutomationProperties.Name="Also match domains"
-							ToolTip="Extra hosts this login matches (one per line), e.g. x.ai and grok.com." />
-						<TextBlock Margin="0,0,0,12"
-							FontSize="12"
-							Foreground="{DynamicResource SecondaryTextBrush}"
-							TextWrapping="Wrap"
-							Text="One host per line (or comma-separated). Used with Auto-fill / Relevant matching." />
+							<StackPanel x:Name="UrlFieldsPanel">
+								<TextBlock Text="URL" Style="{StaticResource DialogLabel}" />
+								<TextBox x:Name="UrlBox"
+									Style="{StaticResource DialogInput}"
+									Margin="0,0,0,12"
+									AutomationProperties.Name="URL" />
+
+								<TextBlock Text="Also match domains" Style="{StaticResource DialogLabel}" />
+								<TextBox x:Name="EquivalentDomainsBox"
+									Style="{StaticResource DialogInput}"
+									Height="64"
+									TextWrapping="Wrap"
+									AcceptsReturn="True"
+									VerticalScrollBarVisibility="Auto"
+									VerticalContentAlignment="Top"
+									Margin="0,0,0,4"
+									AutomationProperties.Name="Also match domains"
+									ToolTip="Extra hosts this login matches (one per line), e.g. x.ai and grok.com." />
+								<TextBlock Margin="0,0,0,12"
+									FontSize="12"
+									Foreground="{DynamicResource SecondaryTextBrush}"
+									TextWrapping="Wrap"
+									Text="One host per line (or comma-separated). Used with Auto-fill / Relevant matching." />
+							</StackPanel>
+						</StackPanel>
+
+						<!-- Typed secure-note fields (Address, Wi-Fi, …) from PayloadJson -->
+						<StackPanel x:Name="TypedFieldsPanel" Visibility="Collapsed" Margin="0,0,0,12">
+							<TextBlock x:Name="TypedFieldsLabel"
+								Text="Fields"
+								Style="{StaticResource DialogLabel}"
+								Margin="0,0,0,8" />
+							<StackPanel x:Name="TypedFieldsHost" />
+						</StackPanel>
 
 						<TextBlock Text="Linked sources (origin ids)" Style="{StaticResource DialogLabel}" />
 						<TextBlock x:Name="LinkedSourcesText"
@@ -150,17 +165,19 @@
 							Margin="0,0,0,12"
 							AutomationProperties.Name="Notes" />
 
-						<TextBlock Text="TOTP secret (optional)" Style="{StaticResource DialogLabel}" />
-						<TextBox x:Name="TotpBox"
-							Style="{StaticResource DialogInput}"
-							Margin="0,0,0,12"
-							AutomationProperties.Name="TOTP secret" />
+						<StackPanel x:Name="LoginExtrasPanel">
+							<TextBlock Text="TOTP secret (optional)" Style="{StaticResource DialogLabel}" />
+							<TextBox x:Name="TotpBox"
+								Style="{StaticResource DialogInput}"
+								Margin="0,0,0,12"
+								AutomationProperties.Name="TOTP secret" />
 
-						<TextBlock Text="Linked 2FA account id (optional)" Style="{StaticResource DialogLabel}" />
-						<TextBox x:Name="LinkedBox"
-							Style="{StaticResource DialogInput}"
-							Margin="0,0,0,12"
-							AutomationProperties.Name="Linked 2FA account id" />
+							<TextBlock Text="Linked 2FA account id (optional)" Style="{StaticResource DialogLabel}" />
+							<TextBox x:Name="LinkedBox"
+								Style="{StaticResource DialogInput}"
+								Margin="0,0,0,12"
+								AutomationProperties.Name="Linked 2FA account id" />
+						</StackPanel>
 
 						<CheckBox x:Name="FavoriteCheck"
 							Content="Favorite"
@@ -168,20 +185,22 @@
 							Margin="0,0,0,8"
 							AutomationProperties.Name="Favorite" />
 
-						<CheckBox x:Name="AutoFillCheck"
-							Content="Auto-fill"
-							Style="{StaticResource DialogCheck}"
-							Margin="0,0,0,4"
-							ToolTip="When this login uniquely matches the browser tab domain, type username and password into the page."
-							Checked="AutoFillCheck_Changed"
-							Unchecked="AutoFillCheck_Changed"
-							AutomationProperties.Name="Auto-fill" />
-						<CheckBox x:Name="AutoLoginCheck"
-							Content="Auto-login"
-							Style="{StaticResource DialogCheck}"
-							Margin="0"
-							ToolTip="Also activate Next / Continue / Sign in buttons for multi-step username then password forms."
-							AutomationProperties.Name="Auto-login" />
+						<StackPanel x:Name="AutoFillPanel">
+							<CheckBox x:Name="AutoFillCheck"
+								Content="Auto-fill"
+								Style="{StaticResource DialogCheck}"
+								Margin="0,0,0,4"
+								ToolTip="When this login uniquely matches the browser tab domain, type username and password into the page."
+								Checked="AutoFillCheck_Changed"
+								Unchecked="AutoFillCheck_Changed"
+								AutomationProperties.Name="Auto-fill" />
+							<CheckBox x:Name="AutoLoginCheck"
+								Content="Auto-login"
+								Style="{StaticResource DialogCheck}"
+								Margin="0"
+								ToolTip="Also activate Next / Continue / Sign in buttons for multi-step username then password forms."
+								AutomationProperties.Name="Auto-login" />
+						</StackPanel>
 					</StackPanel>
 				</Border>
 			</StackPanel>

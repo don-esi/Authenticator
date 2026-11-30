@@ -95,7 +95,8 @@
 							Click="SlideFill_Click" Style="{StaticResource SlideActionButton}"
 							Background="#2563EB" ToolTip="Fill username and password into the browser"
 							AutomationProperties.Name="Fill credentials">
-						<TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="White" Text="&#xE8A7;" />
+						<!-- Keyboard — distinct from OpenInNewWindow on the row -->
+						<TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="White" Text="&#xE765;" />
 					</Button>
 					<Button Width="44" Margin="0,0,4,0" VerticalAlignment="Stretch" Tag="{Binding}"
 							Click="SlideLogin_Click" Style="{StaticResource SlideActionButton}"
@@ -146,22 +147,41 @@
 							</Border>
 						</Grid>
 
-						<!-- Title prominent; username muted. Click copies username; double-click opens URL. -->
+						<!-- Title + type-aware abbrev. Click copies username; double-click opens URL (logins). -->
 						<StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
 							<TextBlock Text="{Binding SortTitle}" FontSize="16" FontWeight="SemiBold"
 									   Foreground="{DynamicResource PrimaryTextBrush}"
 									   TextTrimming="CharacterEllipsis" />
-							<TextBlock Text="{Binding Identity}" FontSize="12"
-									   Foreground="{DynamicResource SecondaryTextBrush}"
-									   TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+							<StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+								<TextBlock Text="{Binding TypeLabel}" FontSize="11"
+										   FontWeight="SemiBold"
+										   Foreground="{DynamicResource BrandBlueBrush}"
+										   VerticalAlignment="Center"
+										   Margin="0,0,6,0" />
+								<TextBlock Text="{Binding Identity}" FontSize="12"
+										   Foreground="{DynamicResource SecondaryTextBrush}"
+										   TextTrimming="CharacterEllipsis"
+										   VerticalAlignment="Center" />
+							</StackPanel>
 						</StackPanel>
 
 						<StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
 							<Button Style="{StaticResource VaultRowIconButton}"
 									Tag="{Binding}"
+									ToolTip="Open card"
+									AutomationProperties.Name="Open card"
+									Click="OpenCard_Click">
+								<!-- OpenInNewWindow — box with arrow out -->
+								<TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16"
+										   Foreground="{DynamicResource SecondaryTextBrush}"
+										   Text="&#xE8A7;" />
+							</Button>
+							<Button Style="{StaticResource VaultRowIconButton}"
+									Tag="{Binding}"
 									ToolTip="Copy password"
 									AutomationProperties.Name="Copy password"
-									Click="CopyPassword_Click">
+									Click="CopyPassword_Click"
+									Visibility="{Binding CopyPasswordVisible}">
 								<TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16"
 										   Foreground="{DynamicResource SecondaryTextBrush}"
 										   Text="&#xE8C8;" />
@@ -214,9 +234,17 @@
 						<TextBlock Text="{Binding SortTitle}" FontSize="16" FontWeight="SemiBold"
 								   Foreground="#92400E"
 								   TextTrimming="CharacterEllipsis" />
-						<TextBlock Text="{Binding Identity}" FontSize="12"
-								   Foreground="#B45309"
-								   TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+						<StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+							<TextBlock Text="{Binding TypeLabel}" FontSize="11"
+									   FontWeight="SemiBold"
+									   Foreground="#B45309"
+									   VerticalAlignment="Center"
+									   Margin="0,0,6,0" />
+							<TextBlock Text="{Binding Identity}" FontSize="12"
+									   Foreground="#B45309"
+									   TextTrimming="CharacterEllipsis"
+									   VerticalAlignment="Center" />
+						</StackPanel>
 					</StackPanel>
 
 					<Button Grid.Column="2"

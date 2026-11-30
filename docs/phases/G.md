@@ -55,6 +55,8 @@ WealthForge may mirror the same `connection.json` shape and probe protocol.
 
 ## Follow-ups
 
+- **Typed vault fields (done this cycle):** LastPass Address / Wi-Fi / etc. no longer collapse into Notes with link `http://sn`. Import parses `Key:Value` note bodies into `PayloadJson` + free-text Notes; Shared clears the sentinel URL (write-back still sends `http://sn` to LastPass). Edit window is type-aware. Re-Sync or open+Save repairs older rows.
+- **Type views + card popout (done this cycle):** List rows show type label + abbreviated details. OpenInNewWindow icon opens a modeless large card with type-specific composed sections (Address block/contact, Wi‑Fi network, card/bank/server/…); LastPass phone JSON formatted; icon Copy/Show; Edit/Delete/Favorite.
 - Interactive MFA UI for remaining cloud providers (Bitwarden/Dashlane/etc. still JSON façade; LastPass Connect/Import prompts OTP/YubiKey like WealthForge)
 - Always-on discovery helper when Host app is closed
 - Unify 2FA Folders with VaultFolders

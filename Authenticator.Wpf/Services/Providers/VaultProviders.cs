@@ -134,8 +134,9 @@ internal abstract class MemoryVaultProvider : IVaultProvider
         bool favorite = false,
         DateTime? createdAt = null,
         DateTime? modifiedAt = null,
-        VaultItemType itemType = VaultItemType.Login) =>
-        new()
+        VaultItemType itemType = VaultItemType.Login)
+    {
+        var entry = new ProviderEntry
         {
             ExternalId = id,
             Title = name,
@@ -150,6 +151,10 @@ internal abstract class MemoryVaultProvider : IVaultProvider
             CreatedAt = createdAt,
             ModifiedAt = modifiedAt
         };
+        // Expand LastPass-style typed notes (Address / Wi-Fi / …) out of Notes; drop http://sn.
+        VaultSecureNotePayload.NormalizeProviderEntry(entry);
+        return entry;
+    }
 
 }
 
