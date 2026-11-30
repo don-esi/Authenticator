@@ -12,6 +12,7 @@ This repo is built **one phase per Agent chat** (prefer **one slice per chat** f
 - **Active:** Phase **H — Hardening** (`H.md`) after Shared Vault
 - Product north star: local-first WPF authenticator + shared SQL vault — **no Google account requirement** (export import OK)
 - Implementation lives under `Authenticator.Wpf` (code-behind; **no MVVM**)
+- Strategic design constraints: root `AGENTS.md`
 
 When the user names a phase (A–C, E–H):
 

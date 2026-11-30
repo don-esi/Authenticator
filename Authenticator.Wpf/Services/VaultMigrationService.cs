@@ -8,10 +8,18 @@ public sealed class VaultMigrationService
     private readonly VaultCryptoService _crypto = new();
     private readonly OfflineVaultService _offline = new();
 
+    /// <summary>In-process gate so import/suppress paths don't re-hit SQL when the file checkpoint is current.</summary>
+    private static string? _ensuredProcessKey;
+
     public async Task EnsureSchemaOnlyAsync(CancellationToken ct = default)
     {
+        if (IsSchemaAlreadyEnsured())
+            return;
+
         await using var db = new AuthenticatorDbContext();
         await EnsureVaultTablesAsync(db, ct);
+        SchemaCheckpoint.MarkCurrent();
+        MarkEnsuredInProcess();
     }
 
     public async Task<(string? RecoveryKey, int Accounts)> PromoteAndSeedAsync(CancellationToken ct = default)
@@ -25,11 +33,14 @@ public sealed class VaultMigrationService
         }
 
         await using var db = new AuthenticatorDbContext();
-        // Always run IF NOT EXISTS table ensures — checkpoint only skips EnsureCreated.
-        if (!SchemaCheckpoint.IsCurrent())
-            await db.Database.EnsureCreatedAsync(ct);
-        await EnsureVaultTablesAsync(db, ct);
-        SchemaCheckpoint.MarkCurrent();
+        if (!IsSchemaAlreadyEnsured())
+        {
+            if (!SchemaCheckpoint.IsCurrent())
+                await db.Database.EnsureCreatedAsync(ct);
+            await EnsureVaultTablesAsync(db, ct);
+            SchemaCheckpoint.MarkCurrent();
+            MarkEnsuredInProcess();
+        }
 
         string? recovery = null;
         if (VaultKeyServiceUnlocked())
@@ -45,9 +56,30 @@ public sealed class VaultMigrationService
     private static bool VaultKeyServiceUnlocked() =>
         Authenticator.Crypto.VaultKeyService.Instance.IsUnlocked;
 
+    private static bool IsSchemaAlreadyEnsured()
+    {
+        if (SchemaCheckpoint.IsCurrent())
+        {
+            MarkEnsuredInProcess();
+            return true;
+        }
+
+        var key = ProcessKey();
+        return string.Equals(_ensuredProcessKey, key, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void MarkEnsuredInProcess() =>
+        _ensuredProcessKey = ProcessKey();
+
+    private static string ProcessKey() =>
+        $"{ConnectionConfig.Server}|{ConnectionConfig.Database}|{SchemaCheckpoint.CurrentVersion}";
+
+    /// <summary>
+    /// One round-trip: all IF NOT EXISTS / COL_LENGTH DDL in a single batch.
+    /// EnsureCreated does not alter existing DBs — these statements are additive only.
+    /// </summary>
     private static async Task EnsureVaultTablesAsync(AuthenticatorDbContext db, CancellationToken ct = default)
     {
-        // EnsureCreated does not alter existing DBs — add tables if missing.
         await db.Database.ExecuteSqlRawAsync(
             """
             IF OBJECT_ID(N'dbo.VaultCrypto', N'U') IS NULL
@@ -61,11 +93,8 @@ public sealed class VaultMigrationService
                 CreatedAt datetime2 NOT NULL,
                 ModifiedAt datetime2 NULL
               );
-            END
-            """, ct);
+            END;
 
-        await db.Database.ExecuteSqlRawAsync(
-            """
             IF OBJECT_ID(N'dbo.VaultFolders', N'U') IS NULL
             BEGIN
               CREATE TABLE dbo.VaultFolders (
@@ -74,11 +103,8 @@ public sealed class VaultMigrationService
                 Color nvarchar(20) NULL,
                 CreatedAt datetime2 NOT NULL
               );
-            END
-            """, ct);
+            END;
 
-        await db.Database.ExecuteSqlRawAsync(
-            """
             IF OBJECT_ID(N'dbo.VaultItems', N'U') IS NULL
             BEGIN
               CREATE TABLE dbo.VaultItems (
@@ -103,41 +129,29 @@ public sealed class VaultMigrationService
                 AllowAutoLogin bit NOT NULL CONSTRAINT DF_VaultItems_AllowAutoLogin DEFAULT 0,
                 OriginProvider nvarchar(50) NULL
               );
-            END
-            """, ct);
+            END;
 
-        await db.Database.ExecuteSqlRawAsync(
-            """
             IF OBJECT_ID(N'dbo.VaultItems', N'U') IS NOT NULL
                AND COL_LENGTH(N'dbo.VaultItems', N'LastUsedAt') IS NULL
             BEGIN
               ALTER TABLE dbo.VaultItems ADD LastUsedAt datetime2 NULL;
-            END
-            """, ct);
+            END;
 
-        await db.Database.ExecuteSqlRawAsync(
-            """
             IF OBJECT_ID(N'dbo.VaultItems', N'U') IS NOT NULL
                AND COL_LENGTH(N'dbo.VaultItems', N'AllowAutoFill') IS NULL
             BEGIN
               ALTER TABLE dbo.VaultItems ADD AllowAutoFill bit NOT NULL
                 CONSTRAINT DF_VaultItems_AllowAutoFill DEFAULT 0;
-            END
-            """, ct);
+            END;
 
-        await db.Database.ExecuteSqlRawAsync(
-            """
             IF OBJECT_ID(N'dbo.VaultItems', N'U') IS NOT NULL
                AND COL_LENGTH(N'dbo.VaultItems', N'AllowAutoLogin') IS NULL
             BEGIN
               ALTER TABLE dbo.VaultItems ADD AllowAutoLogin bit NOT NULL
                 CONSTRAINT DF_VaultItems_AllowAutoLogin DEFAULT 0;
-            END
-            """, ct);
+            END;
 
-        // LastPass (and similar) store OAuth/hash URLs longer than the original nvarchar(1000).
-        await db.Database.ExecuteSqlRawAsync(
-            """
+            -- LastPass (and similar) store OAuth/hash URLs longer than the original nvarchar(1000).
             IF EXISTS (
                 SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
                 WHERE TABLE_SCHEMA = N'dbo' AND TABLE_NAME = N'VaultItems' AND COLUMN_NAME = N'Url'
@@ -147,30 +161,21 @@ public sealed class VaultMigrationService
                   AND CHARACTER_MAXIMUM_LENGTH < 4000)
             BEGIN
               ALTER TABLE dbo.VaultItems ALTER COLUMN Url nvarchar(max) NULL;
-            END
-            """, ct);
+            END;
 
-        await db.Database.ExecuteSqlRawAsync(
-            """
             IF OBJECT_ID(N'dbo.VaultItems', N'U') IS NOT NULL
                AND COL_LENGTH(N'dbo.VaultItems', N'EquivalentDomains') IS NULL
             BEGIN
               ALTER TABLE dbo.VaultItems ADD EquivalentDomains nvarchar(max) NULL;
-            END
-            """, ct);
+            END;
 
-        await db.Database.ExecuteSqlRawAsync(
-            """
             IF OBJECT_ID(N'dbo.VaultItems', N'U') IS NOT NULL
                AND COL_LENGTH(N'dbo.VaultItems', N'OriginProvider') IS NULL
             BEGIN
               ALTER TABLE dbo.VaultItems ADD OriginProvider nvarchar(50) NULL;
-            END
-            """, ct);
+            END;
 
-        // Backfill: single non-Shared ExternalLink → OriginProvider when still null.
-        await db.Database.ExecuteSqlRawAsync(
-            """
+            -- Backfill: single non-Shared ExternalLink → OriginProvider when still null.
             IF OBJECT_ID(N'dbo.VaultItems', N'U') IS NOT NULL
                AND OBJECT_ID(N'dbo.ExternalLinks', N'U') IS NOT NULL
                AND COL_LENGTH(N'dbo.VaultItems', N'OriginProvider') IS NOT NULL
@@ -189,11 +194,8 @@ public sealed class VaultMigrationService
               FROM dbo.VaultItems vi
               INNER JOIN SingleLink sl ON sl.ItemId = vi.Id
               WHERE vi.OriginProvider IS NULL OR LTRIM(RTRIM(vi.OriginProvider)) = N'';
-            END
-            """, ct);
+            END;
 
-        await db.Database.ExecuteSqlRawAsync(
-            """
             IF OBJECT_ID(N'dbo.DomainEquivalenceGroups', N'U') IS NULL
             BEGIN
               CREATE TABLE dbo.DomainEquivalenceGroups (
@@ -204,11 +206,8 @@ public sealed class VaultMigrationService
                 ModifiedAt datetime2 NULL
               );
               CREATE INDEX IX_DomainEquivalenceGroups_Name ON dbo.DomainEquivalenceGroups (Name);
-            END
-            """, ct);
+            END;
 
-        await db.Database.ExecuteSqlRawAsync(
-            """
             IF OBJECT_ID(N'dbo.VaultCustomFields', N'U') IS NULL
             BEGIN
               CREATE TABLE dbo.VaultCustomFields (
@@ -219,11 +218,8 @@ public sealed class VaultMigrationService
                 IsSecret bit NOT NULL,
                 SortOrder int NOT NULL
               );
-            END
-            """, ct);
+            END;
 
-        await db.Database.ExecuteSqlRawAsync(
-            """
             IF OBJECT_ID(N'dbo.ExternalLinks', N'U') IS NULL
             BEGIN
               CREATE TABLE dbo.ExternalLinks (
@@ -235,11 +231,8 @@ public sealed class VaultMigrationService
                 ContentHash nvarchar(128) NULL,
                 IsMismatch bit NOT NULL
               );
-            END
-            """, ct);
+            END;
 
-        await db.Database.ExecuteSqlRawAsync(
-            """
             IF OBJECT_ID(N'dbo.OfflineChangeQueue', N'U') IS NULL
             BEGIN
               CREATE TABLE dbo.OfflineChangeQueue (
@@ -252,11 +245,8 @@ public sealed class VaultMigrationService
                 CreatedAtUtc datetime2 NOT NULL,
                 Applied bit NOT NULL
               );
-            END
-            """, ct);
+            END;
 
-        await db.Database.ExecuteSqlRawAsync(
-            """
             IF OBJECT_ID(N'dbo.ReconcileHistory', N'U') IS NULL
             BEGIN
               CREATE TABLE dbo.ReconcileHistory (
@@ -272,11 +262,8 @@ public sealed class VaultMigrationService
               );
               CREATE INDEX IX_ReconcileHistory_ItemId ON dbo.ReconcileHistory (ItemId);
               CREATE INDEX IX_ReconcileHistory_CreatedAtUtc ON dbo.ReconcileHistory (CreatedAtUtc);
-            END
-            """, ct);
+            END;
 
-        await db.Database.ExecuteSqlRawAsync(
-            """
             IF OBJECT_ID(N'dbo.SuppressedExternalOrigins', N'U') IS NULL
             BEGIN
               CREATE TABLE dbo.SuppressedExternalOrigins (
@@ -291,7 +278,7 @@ public sealed class VaultMigrationService
                 ON dbo.SuppressedExternalOrigins (Provider, ExternalIdNormalized);
               CREATE INDEX IX_SuppressedExternalOrigins_MergedInto
                 ON dbo.SuppressedExternalOrigins (MergedIntoItemId);
-            END
+            END;
             """, ct);
     }
 }

@@ -30,10 +30,16 @@ public partial class MainWindow : Window
     private bool _minimizeToTray = true;
     private bool _forceClose;
     private bool _dockAnimating;
+    /// <summary>
+    /// Expanded dock window was moved off the edge by an external tool (e.g. FancyZones).
+    /// Suppress auto-hide so collapse does not orphan the surface.
+    /// </summary>
+    private bool _dockDisplaced;
     private int _suppressDockAutoHide;
     private DockHandleWindow? _dockHandle;
     private DockAutoHideService? _dockAutoHide;
     private readonly DispatcherTimer _dockMouseLeaveTimer;
+    private const double DockEdgeSlopPx = 48;
     private readonly SqlDiscoveryService _discovery = new();
     private bool _vaultTabActive;
     private UIElement? _pageBeforeSettings;
@@ -92,13 +98,14 @@ public partial class MainWindow : Window
         MouseEnter += (_, _) => _dockMouseLeaveTimer.Stop();
         MouseLeave += (_, _) =>
         {
-            if (IsDocked && !_isCollapsed && IsVisible)
+            if (IsDocked && !_isCollapsed && !_dockDisplaced && IsVisible)
                 _dockMouseLeaveTimer.Start();
         };
+        LocationChanged += (_, _) => OnDockLocationChanged();
         _dockAutoHide = new DockAutoHideService(
             this,
-            shouldWatch: () => IsDocked && !_isCollapsed && !_forceClose && !_dockPinned && !_locked && IsVisible,
-            canCollapse: () => !_dockAnimating && !_dockPinned && !_locked && _suppressDockAutoHide == 0 && IsDocked && !_isCollapsed,
+            shouldWatch: () => IsDocked && !_isCollapsed && !_forceClose && !_dockPinned && !_dockDisplaced && !_locked && IsVisible,
+            canCollapse: () => !_dockAnimating && !_dockPinned && !_dockDisplaced && !_locked && _suppressDockAutoHide == 0 && IsDocked && !_isCollapsed,
             collapseAsync: () => CollapseToDockAsync());
         SourceInitialized += (_, _) =>
         {
@@ -114,8 +121,25 @@ public partial class MainWindow : Window
 
     public void TryShowForUser()
     {
-        if (IsDocked && _isCollapsed)
+        // PowerToys / failed clocks can leave _dockAnimating stuck and both surfaces gone.
+        if (_dockAnimating)
         {
+            LoggingConfiguration.LogInfo("TryShowForUser: clearing stuck dock animation.", nameof(MainWindow));
+            CancelDockAnimation();
+            _dockAnimating = false;
+        }
+
+        if (IsDocked && (_isCollapsed || IsEffectivelyHidden()))
+        {
+            if (!_isCollapsed && IsEffectivelyHidden())
+            {
+                LoggingConfiguration.LogInfo(
+                    "TryShowForUser: docked window is effectively hidden — recovering via expand.",
+                    nameof(MainWindow));
+                _isCollapsed = true;
+                CloseDockHandle();
+            }
+
             _ = ExpandFromDockAsync();
             return;
         }
@@ -125,6 +149,9 @@ public partial class MainWindow : Window
 
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
+
+        if (Opacity < 1)
+            Opacity = 1;
 
         ApplyTopmost();
         Activate();
@@ -422,10 +449,90 @@ public partial class MainWindow : Window
         if (_dockAutoHide is null)
             return;
 
-        if (IsDocked && !_isCollapsed && !_forceClose && IsVisible)
+        if (IsDocked && !_isCollapsed && !_forceClose && !_dockDisplaced && IsVisible)
             _dockAutoHide.Start();
         else
             _dockAutoHide.Stop();
+    }
+
+    private void OnDockLocationChanged()
+    {
+        if (!IsDocked || _isCollapsed || _dockAnimating || !IsVisible)
+            return;
+
+        var expectedLeft = GetExpandedDockLeft();
+        if (double.IsNaN(Left) || double.IsNaN(expectedLeft))
+            return;
+
+        var displaced = Math.Abs(Left - expectedLeft) > DockEdgeSlopPx;
+        if (displaced == _dockDisplaced)
+            return;
+
+        _dockDisplaced = displaced;
+        if (_dockDisplaced)
+        {
+            LoggingConfiguration.LogInfo(
+                $"Dock window displaced from edge (Left={Left:0}, expected={expectedLeft:0}) — auto-hide paused.",
+                nameof(MainWindow));
+            Topmost = false;
+        }
+        else
+        {
+            ApplyTopmost();
+        }
+
+        UpdateDockAutoHideWatch();
+    }
+
+    private double GetExpandedDockLeft()
+    {
+        var work = GetDockWorkArea();
+        var (width, _) = GetWindowSize();
+        return string.Equals(_dockPosition, "Right", StringComparison.OrdinalIgnoreCase)
+            ? work.Right - width
+            : work.Left;
+    }
+
+    /// <summary>True when the window is Show()'n but not actually usable (opacity / off-screen).</summary>
+    private bool IsEffectivelyHidden()
+    {
+        if (!IsVisible || Opacity < 0.05)
+            return true;
+
+        var work = GetDockWorkArea();
+        var (width, height) = GetWindowSize();
+        if (double.IsNaN(Left) || double.IsNaN(Top))
+            return true;
+
+        // Entirely outside the work area (typical after a failed slide animation).
+        return Left + width < work.Left - 2
+               || Left > work.Right + 2
+               || Top + height < work.Top - 2
+               || Top > work.Bottom + 2;
+    }
+
+    private void CancelDockAnimation()
+    {
+        BeginAnimation(LeftProperty, null);
+        BeginAnimation(OpacityProperty, null);
+    }
+
+    private void RecoverCollapsedDockSurface()
+    {
+        try
+        {
+            CancelDockAnimation();
+            if (IsVisible)
+                Hide();
+            Opacity = 1;
+            Topmost = false;
+            EnsureDockHandle();
+            _dockHandle!.ShowAt(_dockPosition, _handleOffsetY);
+        }
+        catch (Exception ex)
+        {
+            LoggingConfiguration.LogException(ex, "Failed to recover collapsed dock handle.", nameof(MainWindow));
+        }
     }
 
     private IntPtr DockWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -447,10 +554,10 @@ public partial class MainWindow : Window
 
     private void RequestDockAutoHide(string reason)
     {
-        if (!IsDocked || _isCollapsed || _dockAnimating || _forceClose || _dockPinned || _locked || _suppressDockAutoHide > 0 || !IsVisible)
+        if (!IsDocked || _isCollapsed || _dockAnimating || _forceClose || _dockPinned || _dockDisplaced || _locked || _suppressDockAutoHide > 0 || !IsVisible)
         {
             LoggingConfiguration.LogInfo(
-                $"Dock auto-hide skipped ({reason}): docked={IsDocked} collapsed={_isCollapsed} animating={_dockAnimating} forceClose={_forceClose} pinned={_dockPinned} locked={_locked} suppress={_suppressDockAutoHide} visible={IsVisible} pos={_dockPosition}",
+                $"Dock auto-hide skipped ({reason}): docked={IsDocked} collapsed={_isCollapsed} animating={_dockAnimating} forceClose={_forceClose} pinned={_dockPinned} displaced={_dockDisplaced} locked={_locked} suppress={_suppressDockAutoHide} visible={IsVisible} pos={_dockPosition}",
                 nameof(MainWindow));
             return;
         }
@@ -464,8 +571,27 @@ public partial class MainWindow : Window
             return;
         }
 
+        // FancyZones often steals focus before LocationChanged updates Left — don't collapse mid-drag.
+        if (!IsNearDockEdge())
+        {
+            _dockDisplaced = true;
+            Topmost = false;
+            UpdateDockAutoHideWatch();
+            LoggingConfiguration.LogInfo(
+                $"Dock auto-hide skipped ({reason}): window already off dock edge — treating as displaced.",
+                nameof(MainWindow));
+            return;
+        }
+
         LoggingConfiguration.LogInfo($"Dock auto-hide collapsing via {reason}.", nameof(MainWindow));
         _ = CollapseToDockAsync();
+    }
+
+    private bool IsNearDockEdge()
+    {
+        if (double.IsNaN(Left))
+            return true;
+        return Math.Abs(Left - GetExpandedDockLeft()) <= DockEdgeSlopPx;
     }
 
     private void Window_PreviewActivity(object sender, InputEventArgs e)
@@ -497,6 +623,7 @@ public partial class MainWindow : Window
     {
         _dockPosition = NormalizeDockPosition(position);
         _isCollapsed = false;
+        _dockDisplaced = false;
         UpdateCollapseButton();
         ApplyTopmost();
 
@@ -513,6 +640,8 @@ public partial class MainWindow : Window
 
         if (!IsVisible)
             Show();
+        if (Opacity < 1)
+            Opacity = 1;
         SnapExpandedToDockEdge();
         CloseDockHandle();
         UpdateDockAutoHideWatch();
@@ -597,6 +726,7 @@ public partial class MainWindow : Window
         var maxTop = Math.Max(work.Top, work.Bottom - height);
         var top = double.IsNaN(Top) ? work.Top + 40 : Top;
         Top = Math.Clamp(top, work.Top, maxTop);
+        _dockDisplaced = false;
         ApplyTopmost();
     }
 
@@ -606,6 +736,7 @@ public partial class MainWindow : Window
             return;
 
         _dockAnimating = true;
+        var expanded = false;
         try
         {
             var work = GetDockWorkArea();
@@ -619,6 +750,7 @@ public partial class MainWindow : Window
             var maxTop = Math.Max(work.Top, work.Bottom - height);
             var top = Math.Clamp(_handleOffsetY - 40, work.Top, maxTop);
 
+            CancelDockAnimation();
             Opacity = 0;
             Left = startLeft;
             Top = top;
@@ -628,6 +760,8 @@ public partial class MainWindow : Window
             await AnimateWindowAsync(startLeft, targetLeft, fromOpacity: 0, toOpacity: 1);
 
             _isCollapsed = false;
+            _dockDisplaced = false;
+            expanded = true;
             ApplyTopmost();
             Activate();
             UpdateDockAutoHideWatch();
@@ -635,9 +769,26 @@ public partial class MainWindow : Window
                 FocusLockInput();
             await PersistDockStateAsync();
         }
+        catch (Exception ex)
+        {
+            LoggingConfiguration.LogException(ex, "Expand from dock failed.", nameof(MainWindow));
+        }
         finally
         {
             _dockAnimating = false;
+            if (expanded)
+            {
+                if (!IsVisible)
+                    Show();
+                if (Opacity < 1)
+                    Opacity = 1;
+            }
+            else if (_isCollapsed)
+            {
+                RecoverCollapsedDockSurface();
+            }
+
+            UpdateDockAutoHideWatch();
         }
     }
 
@@ -653,6 +804,7 @@ public partial class MainWindow : Window
         }
 
         _dockAnimating = true;
+        var collapsedOk = false;
         try
         {
             var work = GetDockWorkArea();
@@ -666,25 +818,34 @@ public partial class MainWindow : Window
                 await AnimateWindowAsync(startLeft, endLeft, fromOpacity: Opacity, toOpacity: 0);
 
             Hide();
+            CancelDockAnimation();
             Opacity = 1;
             _isCollapsed = true;
+            _dockDisplaced = false;
             Topmost = false;
             EnsureDockHandle();
             _dockHandle!.ShowAt(_dockPosition, _handleOffsetY);
+            collapsedOk = true;
 
             if (persist)
                 await PersistDockStateAsync();
         }
+        catch (Exception ex)
+        {
+            LoggingConfiguration.LogException(ex, "Collapse to dock failed.", nameof(MainWindow));
+        }
         finally
         {
             _dockAnimating = false;
+            if (_isCollapsed && !collapsedOk)
+                RecoverCollapsedDockSurface();
             UpdateDockAutoHideWatch();
         }
     }
 
-    private Task AnimateWindowAsync(double fromLeft, double toLeft, double fromOpacity, double toOpacity)
+    private async Task AnimateWindowAsync(double fromLeft, double toLeft, double fromOpacity, double toOpacity)
     {
-        var tcs = new TaskCompletionSource();
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var duration = TimeSpan.FromMilliseconds(180);
         var leftAnim = new DoubleAnimation(fromLeft, toLeft, duration)
         {
@@ -699,15 +860,24 @@ public partial class MainWindow : Window
 
         leftAnim.Completed += (_, _) =>
         {
-            BeginAnimation(LeftProperty, null);
-            BeginAnimation(OpacityProperty, null);
+            CancelDockAnimation();
             Left = toLeft;
             Opacity = toOpacity;
             tcs.TrySetResult();
         };
         BeginAnimation(LeftProperty, leftAnim);
         BeginAnimation(OpacityProperty, opacityAnim);
-        return tcs.Task;
+
+        // FancyZones SetWindowPos can prevent the clock from completing — don't stick forever.
+        var finished = await Task.WhenAny(tcs.Task, Task.Delay(500));
+        if (finished != tcs.Task)
+        {
+            CancelDockAnimation();
+            Left = toLeft;
+            Opacity = toOpacity;
+            tcs.TrySetResult();
+            LoggingConfiguration.LogInfo("Dock animation timed out; snapped to end state.", nameof(MainWindow));
+        }
     }
 
     private void EnsureDockHandle()

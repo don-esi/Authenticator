@@ -1,9 +1,12 @@
+using System.Windows.Interop;
+
 namespace Authenticator;
 
 public partial class DockHandleWindow : Window
 {
     private const double FlipThresholdPx = 48;
     private const double ClickSlopPx = 6;
+    private const double EdgeSlopPx = 8;
 
     private string _side = "Left";
     private double _offsetY = 120;
@@ -13,6 +16,7 @@ public partial class DockHandleWindow : Window
     private bool _dragging;
     private bool _moved;
     private bool _suppressHoverExpand;
+    private bool _applyingPlacement;
     private readonly DispatcherTimer _hoverExpandTimer;
     private readonly DispatcherTimer _hoverSuppressTimer;
     private SolidColorBrush _fillBrush = new(Color.FromRgb(0xE5, 0x39, 0x35));
@@ -38,6 +42,8 @@ public partial class DockHandleWindow : Window
             _suppressHoverExpand = false;
         };
         HandleChrome.Background = _fillBrush;
+        LocationChanged += (_, _) => OnExternalLocationChanged();
+        SourceInitialized += (_, _) => ExcludeFromFancyZones();
     }
 
     public string Side => _side;
@@ -77,23 +83,75 @@ public partial class DockHandleWindow : Window
 
     private void ApplyPlacement()
     {
-        // Prefer the primary work area in DIPs; FromPoint also converts Win32→DIP.
+        _applyingPlacement = true;
+        try
+        {
+            // Prefer the primary work area in DIPs; FromPoint also converts Win32→DIP.
+            var probeX = _side == "Right"
+                ? SystemParameters.WorkArea.Right - 1
+                : SystemParameters.WorkArea.Left + 1;
+            var work = ScreenWorkArea.FromPoint(probeX, _offsetY + Height / 2);
+            if (work.Width <= 0 || work.Height <= 0)
+                work = ScreenWorkArea.Primary();
+
+            var handleHeight = Height > 0 ? Height : 56;
+            var handleWidth = Width > 0 ? Width : 28;
+            var maxTop = Math.Max(work.Top, work.Bottom - handleHeight);
+            var top = Math.Clamp(_offsetY, work.Top, maxTop);
+            _offsetY = top;
+
+            Left = _side == "Left" ? work.Left : work.Right - handleWidth;
+            Top = top;
+        }
+        finally
+        {
+            _applyingPlacement = false;
+        }
+    }
+
+    private void OnExternalLocationChanged()
+    {
+        // FancyZones (and similar) can yank this tiny HWND into a zone — snap it back to the edge.
+        if (_dragging || _applyingPlacement || !IsVisible)
+            return;
+
+        var handleWidth = Width > 0 ? Width : 28;
         var probeX = _side == "Right"
             ? SystemParameters.WorkArea.Right - 1
             : SystemParameters.WorkArea.Left + 1;
-        var work = ScreenWorkArea.FromPoint(probeX, _offsetY + Height / 2);
+        var work = ScreenWorkArea.FromPoint(probeX, (double.IsNaN(Top) ? _offsetY : Top) + Height / 2);
         if (work.Width <= 0 || work.Height <= 0)
             work = ScreenWorkArea.Primary();
 
-        var handleHeight = Height > 0 ? Height : 56;
-        var handleWidth = Width > 0 ? Width : 28;
-        var maxTop = Math.Max(work.Top, work.Bottom - handleHeight);
-        var top = Math.Clamp(_offsetY, work.Top, maxTop);
-        _offsetY = top;
+        var expectedLeft = _side == "Left" ? work.Left : work.Right - handleWidth;
+        if (double.IsNaN(Left) || Math.Abs(Left - expectedLeft) <= EdgeSlopPx)
+            return;
 
-        Left = _side == "Left" ? work.Left : work.Right - handleWidth;
-        Top = top;
+        LoggingConfiguration.LogInfo(
+            $"Dock handle displaced (Left={Left:0}, expected={expectedLeft:0}) — re-snapping to edge.",
+            nameof(DockHandleWindow));
+        ApplyPlacement();
     }
+
+    private void ExcludeFromFancyZones()
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero)
+                return;
+
+            // PowerToys FancyZones honors this window property (see FancyZonesLib).
+            SetProp(hwnd, "FancyZones_ExcludeFromLayout", new IntPtr(1));
+        }
+        catch (Exception ex)
+        {
+            LoggingConfiguration.LogException(ex, "Failed to mark dock handle excluded from FancyZones.", nameof(DockHandleWindow));
+        }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool SetProp(IntPtr hWnd, string lpString, IntPtr hData);
 
     private void UpdateHandleVisual()
     {

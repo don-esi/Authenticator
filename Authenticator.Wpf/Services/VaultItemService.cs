@@ -2,10 +2,26 @@ using System.Security.Cryptography;
 
 namespace Authenticator.Services;
 
+/// <summary>Related data to load with <see cref="VaultItemService.GetByIdAsync"/>.</summary>
+[Flags]
+public enum VaultItemLoad
+{
+    None = 0,
+    Folder = 1,
+    CustomFields = 2,
+    ExternalLinks = 4,
+    /// <summary>Folder + custom fields + external links (edit / Diff / merge).</summary>
+    All = Folder | CustomFields | ExternalLinks,
+}
+
 public sealed class VaultItemService
 {
     private readonly ISecretProtector _secrets;
     private readonly OfflineVaultService _offline;
+
+    private static readonly object FolderCacheGate = new();
+    private static List<VaultFolder>? _folderCache;
+    private static string? _folderCacheKey;
 
     public VaultItemService(ISecretProtector? secrets = null, OfflineVaultService? offline = null)
     {
@@ -33,56 +49,99 @@ public sealed class VaultItemService
             await using var db = new AuthenticatorDbContext();
             IQueryable<VaultItem> q = db.VaultItems.AsNoTracking().Include(i => i.ExternalLinks);
             if (revealSecrets)
-                q = q.Include(i => i.Folder).Include(i => i.CustomFields);
+            {
+                // SplitQuery avoids the Include cartesian explosion that dominated consolidate load CPU.
+                q = q.Include(i => i.Folder).Include(i => i.CustomFields).AsSplitQuery();
+            }
+
             if (!includeDeleted) q = q.Where(i => !i.IsDeleted);
             if (favoritesOnly) q = q.Where(i => i.IsFavorite);
             items = await q.OrderBy(i => i.Title).ToListAsync(ct);
         }
 
-        foreach (var item in items)
+        // Decrypt / clear off the UI thread — consolidate + large lists were burning WPF CPU here.
+        await Task.Run(() =>
         {
-            if (revealSecrets)
-                Reveal(item, includePassword: true);
-            else
-                ClearSecrets(item);
-            item.HasMismatch = item.ExternalLinks.Any(l => l.IsMismatch);
-        }
+            foreach (var item in items)
+            {
+                if (revealSecrets)
+                    Reveal(item, includePassword: true);
+                else
+                    ClearSecrets(item);
+                item.HasMismatch = item.ExternalLinks.Any(l => l.IsMismatch);
+            }
+        }, ct);
         return items;
     }
 
     public Task<VaultItem?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
-        GetByIdAsync(id, revealSecrets: true, revealPassword: true, ct);
+        GetByIdAsync(id, revealSecrets: true, revealPassword: true, VaultItemLoad.All, ct);
 
     /// <param name="revealPassword">
     /// When false, decrypt notes/TOTP/etc. but leave <see cref="VaultItem.Password"/> encrypted
     /// until <see cref="GetPasswordAsync"/> or a full reveal.
     /// </param>
+    public Task<VaultItem?> GetByIdAsync(
+        Guid id,
+        bool revealSecrets,
+        bool revealPassword,
+        CancellationToken ct = default) =>
+        GetByIdAsync(id, revealSecrets, revealPassword, VaultItemLoad.All, ct);
+
+    /// <param name="load">
+    /// Trim Includes for hot paths that only need scalars (or password via <see cref="GetPasswordAsync"/>).
+    /// Mismatch is computed in SQL when <see cref="VaultItemLoad.ExternalLinks"/> is omitted.
+    /// </param>
     public async Task<VaultItem?> GetByIdAsync(
         Guid id,
         bool revealSecrets,
         bool revealPassword,
+        VaultItemLoad load,
         CancellationToken ct = default)
     {
         VaultItem? item;
+        var includeLinks = (load & VaultItemLoad.ExternalLinks) != 0;
+        var mismatchKnown = false;
         if (ConnectionConfig.IsOfflineMode)
         {
             item = await _offline.GetByIdAsync(id, ct);
+            if (item is not null && !includeLinks)
+            {
+                item.HasMismatch = item.ExternalLinks.Any(l => l.IsMismatch);
+                mismatchKnown = true;
+                item.ExternalLinks = new List<ExternalLink>();
+            }
         }
         else
         {
             await using var db = new AuthenticatorDbContext();
-            item = await db.VaultItems
-                .Include(i => i.Folder)
-                .Include(i => i.CustomFields)
-                .Include(i => i.ExternalLinks)
-                .FirstOrDefaultAsync(i => i.Id == id, ct);
+            IQueryable<VaultItem> q = db.VaultItems.AsNoTracking();
+            if ((load & VaultItemLoad.Folder) != 0)
+                q = q.Include(i => i.Folder);
+            if ((load & VaultItemLoad.CustomFields) != 0)
+                q = q.Include(i => i.CustomFields);
+            if (includeLinks)
+                q = q.Include(i => i.ExternalLinks);
+
+            // Multiple Includes → split to avoid a wide join product.
+            if (load != VaultItemLoad.None && load != VaultItemLoad.ExternalLinks)
+                q = q.AsSplitQuery();
+
+            item = await q.FirstOrDefaultAsync(i => i.Id == id, ct);
+            if (item is not null && !includeLinks)
+            {
+                item.HasMismatch = await db.ExternalLinks.AsNoTracking()
+                    .AnyAsync(l => l.ItemId == id && l.IsMismatch, ct);
+                mismatchKnown = true;
+            }
         }
 
         if (item is not null)
         {
             if (revealSecrets)
                 Reveal(item, revealPassword);
-            item.HasMismatch = item.ExternalLinks.Any(l => l.IsMismatch);
+            if (!mismatchKnown)
+                item.HasMismatch = item.ExternalLinks.Any(l => l.IsMismatch);
         }
         return item;
     }
@@ -90,8 +149,22 @@ public sealed class VaultItemService
     /// <summary>Decrypts and returns the password only — used by copy / editor Reveal.</summary>
     public async Task<string?> GetPasswordAsync(Guid id, CancellationToken ct = default)
     {
-        var item = await GetByIdAsync(id, revealSecrets: true, revealPassword: true, ct);
-        return item?.Password;
+        if (ConnectionConfig.IsOfflineMode)
+        {
+            var item = await _offline.GetByIdAsync(id, ct);
+            if (item is null || string.IsNullOrEmpty(item.Password))
+                return item?.Password;
+            return _secrets.IsEncrypted(item.Password) ? _secrets.Unprotect(item.Password) : item.Password;
+        }
+
+        await using var db = new AuthenticatorDbContext();
+        var encrypted = await db.VaultItems.AsNoTracking()
+            .Where(i => i.Id == id)
+            .Select(i => i.Password)
+            .FirstOrDefaultAsync(ct);
+        if (string.IsNullOrEmpty(encrypted))
+            return encrypted;
+        return _secrets.IsEncrypted(encrypted) ? _secrets.Unprotect(encrypted) : encrypted;
     }
 
     /// <summary>
@@ -259,6 +332,7 @@ public sealed class VaultItemService
     public async Task<VaultPurgeResult> PurgeAllVaultDataAsync(CancellationToken ct = default)
     {
         Providers.ProviderSessionService.Instance.ClearRemoteCache();
+        InvalidateFolderCache();
 
         LoggingConfiguration.LogInfo(
             $"Developer purge starting — profile={ConnectionConfig.ActiveProfileName}, " +
@@ -342,25 +416,64 @@ public sealed class VaultItemService
 
     public async Task<List<VaultFolder>> GetFoldersAsync(CancellationToken ct = default)
     {
-        if (ConnectionConfig.IsOfflineMode)
-            return await _offline.GetFoldersAsync(ct);
+        var cacheKey = FolderCacheKey();
+        lock (FolderCacheGate)
+        {
+            if (_folderCache is not null &&
+                string.Equals(_folderCacheKey, cacheKey, StringComparison.Ordinal))
+                return _folderCache.ToList();
+        }
 
-        await using var db = new AuthenticatorDbContext();
-        return await db.VaultFolders.OrderBy(f => f.Name).ToListAsync(ct);
+        List<VaultFolder> folders;
+        if (ConnectionConfig.IsOfflineMode)
+            folders = await _offline.GetFoldersAsync(ct);
+        else
+        {
+            await using var db = new AuthenticatorDbContext();
+            folders = await db.VaultFolders.AsNoTracking().OrderBy(f => f.Name).ToListAsync(ct);
+        }
+
+        lock (FolderCacheGate)
+        {
+            _folderCache = folders;
+            _folderCacheKey = cacheKey;
+        }
+
+        return folders.ToList();
     }
 
     public async Task<VaultFolder> SaveFolderAsync(VaultFolder folder, CancellationToken ct = default)
     {
+        VaultFolder saved;
         if (ConnectionConfig.IsOfflineMode)
-            return await _offline.SaveFolderAsync(folder, ct);
-
-        await using var db = new AuthenticatorDbContext();
-        if (folder.Id == 0)
-            db.VaultFolders.Add(folder);
+            saved = await _offline.SaveFolderAsync(folder, ct);
         else
-            db.VaultFolders.Update(folder);
-        await db.SaveChangesAsync(ct);
-        return folder;
+        {
+            await using var db = new AuthenticatorDbContext();
+            if (folder.Id == 0)
+                db.VaultFolders.Add(folder);
+            else
+                db.VaultFolders.Update(folder);
+            await db.SaveChangesAsync(ct);
+            saved = folder;
+        }
+
+        InvalidateFolderCache();
+        return saved;
+    }
+
+    private static string FolderCacheKey() =>
+        ConnectionConfig.IsOfflineMode
+            ? "offline"
+            : $"{ConnectionConfig.Server}|{ConnectionConfig.Database}";
+
+    private static void InvalidateFolderCache()
+    {
+        lock (FolderCacheGate)
+        {
+            _folderCache = null;
+            _folderCacheKey = null;
+        }
     }
 
     /// <summary>
