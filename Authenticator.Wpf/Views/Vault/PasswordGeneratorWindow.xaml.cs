@@ -1,6 +1,3 @@
-using System.Windows;
-using Authenticator.Services;
-
 namespace Authenticator;
 
 public partial class PasswordGeneratorWindow : Window

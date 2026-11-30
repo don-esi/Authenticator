@@ -1,9 +1,3 @@
-using System.Text.Json;
-using Authenticator.Data;
-using Authenticator.Data.Models;
-using Authenticator.Logging;
-using Microsoft.EntityFrameworkCore;
-
 namespace Authenticator.Services;
 
 /// <summary>CRUD + snapshot for global domain equivalence groups (Shared SQL + offline mirror).</summary>

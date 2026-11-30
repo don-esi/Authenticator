@@ -1,9 +1,4 @@
 using System.Security.Cryptography;
-using Authenticator.Crypto;
-using Authenticator.Data;
-using Authenticator.Data.Models;
-using Authenticator.Logging;
-using Microsoft.EntityFrameworkCore;
 
 namespace Authenticator.Services;
 

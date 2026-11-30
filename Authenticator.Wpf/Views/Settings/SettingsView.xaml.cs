@@ -1,16 +1,5 @@
-using System.Diagnostics;
-using System.IO;
 using System.Reflection;
-using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Threading;
-using Authenticator.Data;
-using Authenticator.Data.Models;
-using Authenticator.Logging;
-using Authenticator.Services;
 using Microsoft.Win32;
 
 namespace Authenticator;

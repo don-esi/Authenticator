@@ -1,15 +1,6 @@
-using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Shapes;
-using Authenticator.Data.Models;
-using Authenticator.Logging;
-using Authenticator.Services;
 
 namespace Authenticator;
 

@@ -1,7 +1,3 @@
-using System.Windows;
-using Authenticator.Logging;
-using Authenticator.Services;
-
 namespace Authenticator;
 
 public partial class App : Application

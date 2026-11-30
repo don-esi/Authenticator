@@ -1,8 +1,3 @@
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
-
 namespace Authenticator;
 
 /// <summary>Swipe-to-reveal row actions for the vault list (Edit / Delete / Fill / Login).</summary>

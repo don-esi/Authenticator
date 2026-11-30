@@ -1,6 +1,3 @@
-using Authenticator.Data;
-using Authenticator.Logging;
-
 namespace Authenticator.Services;
 
 /// <summary>

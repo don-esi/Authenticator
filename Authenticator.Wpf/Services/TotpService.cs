@@ -1,5 +1,3 @@
-using Authenticator.Data.Models;
-using Authenticator.Logging;
 using OtpNet;
 
 namespace Authenticator.Services;

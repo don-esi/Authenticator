@@ -1,7 +1,4 @@
-using System.IO;
-using System.Text.Json;
 using System.Text.Json.Serialization;
-using Authenticator.Logging;
 
 namespace Authenticator.Data;
 

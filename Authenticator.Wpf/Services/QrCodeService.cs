@@ -2,7 +2,6 @@ using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Threading.Tasks;
-using Authenticator.Logging;
 using ZXing;
 
 namespace Authenticator.Services;
@@ -149,9 +148,9 @@ public class QrCodeService
 
         try
         {
-            var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+            var bitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             using var graphics = Graphics.FromImage(bitmap);
-            graphics.CopyFromScreen(x, y, 0, 0, new Size(width, height), CopyPixelOperation.SourceCopy);
+            graphics.CopyFromScreen(x, y, 0, 0, new System.Drawing.Size(width, height), CopyPixelOperation.SourceCopy);
             LoggingConfiguration.LogInfo("Screen region captured successfully.", nameof(QrCodeService));
             return Task.FromResult<Bitmap?>(bitmap);
         }

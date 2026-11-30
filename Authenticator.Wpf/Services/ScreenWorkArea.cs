@@ -1,7 +1,3 @@
-using System.Runtime.InteropServices;
-using System.Windows;
-using System.Windows.Media;
-
 namespace Authenticator.Services;
 
 /// <summary>

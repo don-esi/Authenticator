@@ -1,7 +1,3 @@
-using System.Text;
-using System.Text.Json;
-using Authenticator.Data.Models;
-
 namespace Authenticator.Services.Providers;
 
 /// <summary>

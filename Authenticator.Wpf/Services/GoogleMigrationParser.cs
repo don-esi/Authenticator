@@ -1,6 +1,3 @@
-using System.IO;
-using System.Text;
-using Authenticator.Logging;
 using OtpNet;
 
 namespace Authenticator.Services;

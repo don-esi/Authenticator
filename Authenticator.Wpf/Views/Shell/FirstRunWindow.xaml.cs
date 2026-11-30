@@ -1,9 +1,4 @@
-using System.IO;
-using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Windows;
-using Authenticator.Logging;
-using Authenticator.Services;
 using Microsoft.Win32;
 
 namespace Authenticator;

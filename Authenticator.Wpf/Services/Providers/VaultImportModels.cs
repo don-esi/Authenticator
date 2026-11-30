@@ -1,10 +1,3 @@
-using Authenticator.Crypto;
-using Authenticator.Data;
-using Authenticator.Data.Models;
-using Authenticator.Logging;
-using Authenticator.Services;
-using Microsoft.EntityFrameworkCore;
-
 namespace Authenticator.Services.Providers;
 
 public sealed class VaultSyncResult

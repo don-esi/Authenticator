@@ -1,7 +1,3 @@
-using System.IO;
-using System.Text.Json;
-using System.Windows;
-using Authenticator.Logging;
 using Syncfusion.Licensing;
 using Syncfusion.SfSkinManager;
 using Syncfusion.Windows.Tools.Controls;

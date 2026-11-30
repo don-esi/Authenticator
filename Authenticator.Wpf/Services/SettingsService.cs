@@ -1,7 +1,3 @@
-using Authenticator.Data;
-using Authenticator.Data.Models;
-using Authenticator.Logging;
-using Microsoft.EntityFrameworkCore;
 using System;
 using System.Threading.Tasks;
 

@@ -1,5 +1,3 @@
-using Authenticator.Logging;
-
 namespace Authenticator.Services.Providers;
 
 public enum ProviderDialogMode

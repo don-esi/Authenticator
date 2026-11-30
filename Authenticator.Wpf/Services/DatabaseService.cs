@@ -2,10 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Authenticator.Data;
-using Authenticator.Data.Models;
-using Authenticator.Logging;
-using Microsoft.EntityFrameworkCore;
 
 namespace Authenticator.Services;
 

@@ -1,4 +1,3 @@
-using Authenticator.Logging;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 

@@ -1,4 +1,3 @@
-using Authenticator.Logging;
 using Windows.Security.Credentials.UI;
 
 namespace Authenticator.Services;

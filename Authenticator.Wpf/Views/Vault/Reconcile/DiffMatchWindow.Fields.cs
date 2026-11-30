@@ -1,13 +1,4 @@
-using System.Diagnostics;
-using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
-using Authenticator.Data.Models;
-using Authenticator.Logging;
-using Authenticator.Services;
-using Authenticator.Services.Providers;
 
 namespace Authenticator;
 

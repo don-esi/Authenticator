@@ -1,9 +1,4 @@
-using System.Runtime.InteropServices;
 using System.Windows.Automation;
-using System.Windows.Threading;
-using Authenticator.Crypto;
-using Authenticator.Data.Models;
-using Authenticator.Logging;
 
 namespace Authenticator.Services;
 

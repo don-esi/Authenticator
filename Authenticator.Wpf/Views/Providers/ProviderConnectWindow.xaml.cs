@@ -1,7 +1,4 @@
-using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Controls;
-using Authenticator.Services.Providers;
 using Microsoft.Win32;
 using OneOf;
 using PasswordManager.Common;

@@ -1,10 +1,3 @@
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using Authenticator.Data.Models;
-using Authenticator.Services;
-using Authenticator.Services.Providers;
-
 namespace Authenticator;
 
 /// <summary>

@@ -1,7 +1,3 @@
-using System.Windows;
-using System.Windows.Input;
-using Authenticator.Services;
-
 namespace Authenticator;
 
 public partial class RecoveryKeyWindow : Window

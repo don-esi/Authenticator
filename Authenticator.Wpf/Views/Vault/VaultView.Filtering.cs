@@ -1,18 +1,4 @@
-using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Threading;
-using Authenticator.Crypto;
-using Authenticator.Data.Models;
-using Authenticator.Logging;
-using Authenticator.Services;
-using Authenticator.Services.Providers;
 
 namespace Authenticator;
 

@@ -1,5 +1,4 @@
 using System.Windows.Automation;
-using Authenticator.Logging;
 
 namespace Authenticator.Services;
 

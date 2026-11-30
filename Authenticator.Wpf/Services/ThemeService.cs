@@ -1,6 +1,3 @@
-using System.Windows;
-using System.Windows.Media;
-using Authenticator.Logging;
 using Microsoft.Win32;
 
 namespace Authenticator.Services;

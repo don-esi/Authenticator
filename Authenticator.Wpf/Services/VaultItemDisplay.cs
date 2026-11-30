@@ -1,8 +1,4 @@
-using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
-using Authenticator.Data.Models;
-using Authenticator.Services.Providers;
 
 namespace Authenticator.Services;
 

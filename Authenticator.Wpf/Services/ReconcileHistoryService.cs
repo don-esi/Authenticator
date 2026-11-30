@@ -1,11 +1,3 @@
-using System.Text.Json;
-using Authenticator.Crypto;
-using Authenticator.Data;
-using Authenticator.Data.Models;
-using Authenticator.Logging;
-using Authenticator.Services.Providers;
-using Microsoft.EntityFrameworkCore;
-
 namespace Authenticator.Services;
 
 /// <summary>

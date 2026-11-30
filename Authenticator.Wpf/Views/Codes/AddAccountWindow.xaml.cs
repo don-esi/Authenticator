@@ -1,13 +1,4 @@
-using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Threading;
-using Authenticator.Data;
-using Authenticator.Data.Models;
-using Authenticator.Logging;
-using Authenticator.Services;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Win32;
 using OtpNet;
 

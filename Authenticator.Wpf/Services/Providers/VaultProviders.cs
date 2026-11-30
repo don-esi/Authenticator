@@ -1,8 +1,4 @@
-using System.IO;
-using System.Text.Json;
 using System.Text.Json.Serialization;
-using Authenticator.Data.Models;
-using Authenticator.Logging;
 using KeePassLib;
 using KeePassLib.Keys;
 using KeePassLib.Serialization;

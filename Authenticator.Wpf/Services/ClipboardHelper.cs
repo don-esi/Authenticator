@@ -1,6 +1,3 @@
-using System.Windows;
-using System.Windows.Threading;
-
 namespace Authenticator.Services;
 
 public static class ClipboardHelper

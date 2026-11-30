@@ -1,7 +1,3 @@
-using System.Windows;
-using Authenticator.Data.Models;
-using Authenticator.Services;
-
 namespace Authenticator;
 
 public partial class DomainEquivalenceEditWindow : Window

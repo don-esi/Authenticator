@@ -1,6 +1,3 @@
-using Authenticator.Data.Models;
-using Microsoft.EntityFrameworkCore;
-
 namespace Authenticator.Data;
 
 /// <summary>

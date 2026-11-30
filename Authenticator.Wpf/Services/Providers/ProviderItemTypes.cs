@@ -1,5 +1,3 @@
-using Authenticator.Data.Models;
-
 namespace Authenticator.Services.Providers;
 
 /// <summary>

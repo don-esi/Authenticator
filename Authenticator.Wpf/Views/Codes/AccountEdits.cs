@@ -1,6 +1,3 @@
-using System.Windows.Media;
-using Authenticator.Data.Models;
-
 namespace Authenticator;
 
 internal static class AccountEdits

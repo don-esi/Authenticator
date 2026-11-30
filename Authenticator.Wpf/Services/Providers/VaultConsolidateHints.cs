@@ -1,10 +1,3 @@
-using Authenticator.Crypto;
-using Authenticator.Data;
-using Authenticator.Data.Models;
-using Authenticator.Logging;
-using Authenticator.Services;
-using Microsoft.EntityFrameworkCore;
-
 namespace Authenticator.Services.Providers;
 /// <summary>Timestamp + survivor ranking helpers for consolidate UI / automerge.</summary>
 public static class VaultConsolidateHints

@@ -1,6 +1,3 @@
-using Authenticator.Logging;
-using Microsoft.EntityFrameworkCore;
-
 namespace Authenticator.Data;
 
 /// <summary>

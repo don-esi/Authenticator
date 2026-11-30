@@ -1,7 +1,3 @@
-using System.IO;
-using System.Text.Json;
-using Authenticator.Logging;
-
 namespace Authenticator.Services;
 
 public enum CodesSortMode

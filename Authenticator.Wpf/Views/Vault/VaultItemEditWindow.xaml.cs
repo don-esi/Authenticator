@@ -1,9 +1,4 @@
-using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Controls;
-using Authenticator.Data.Models;
-using Authenticator.Services;
-using Authenticator.Services.Providers;
 
 namespace Authenticator;
 

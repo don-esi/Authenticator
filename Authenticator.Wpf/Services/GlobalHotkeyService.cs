@@ -1,7 +1,4 @@
-using System.Runtime.InteropServices;
-using System.Windows;
 using System.Windows.Interop;
-using Authenticator.Logging;
 
 namespace Authenticator.Services;
 
