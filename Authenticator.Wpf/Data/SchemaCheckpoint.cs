@@ -11,6 +11,9 @@ public static class SchemaCheckpoint
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private static readonly string Path = CreatePath();
+    private static readonly object Gate = new();
+    private static string? _memoryKey;
+    private static bool _memoryCurrent;
 
     private static string CreatePath()
     {
@@ -23,18 +26,32 @@ public static class SchemaCheckpoint
 
     public static bool IsCurrent()
     {
+        var key = MemoryKey();
+        lock (Gate)
+        {
+            if (string.Equals(_memoryKey, key, StringComparison.OrdinalIgnoreCase))
+                return _memoryCurrent;
+        }
+
         try
         {
             if (!File.Exists(Path))
+            {
+                Cache(key, current: false);
                 return false;
+            }
+
             var state = JsonSerializer.Deserialize<State>(File.ReadAllText(Path), JsonOptions);
-            return state?.Version == CurrentVersion
+            var current = state?.Version == CurrentVersion
                    && string.Equals(state.Server, ConnectionConfig.Server, StringComparison.OrdinalIgnoreCase)
                    && string.Equals(state.Database, ConnectionConfig.Database, StringComparison.OrdinalIgnoreCase);
+            Cache(key, current);
+            return current;
         }
         catch (Exception ex)
         {
             LoggingConfiguration.LogException(ex, "Failed to read schema checkpoint.", nameof(SchemaCheckpoint));
+            Cache(key, current: false);
             return false;
         }
     }
@@ -51,10 +68,23 @@ public static class SchemaCheckpoint
                 UpdatedAtUtc = DateTime.UtcNow
             };
             File.WriteAllText(Path, JsonSerializer.Serialize(state, JsonOptions));
+            Cache(MemoryKey(), current: true);
         }
         catch (Exception ex)
         {
             LoggingConfiguration.LogException(ex, "Failed to write schema checkpoint.", nameof(SchemaCheckpoint));
+        }
+    }
+
+    private static string MemoryKey() =>
+        $"{ConnectionConfig.Server}|{ConnectionConfig.Database}|{CurrentVersion}";
+
+    private static void Cache(string key, bool current)
+    {
+        lock (Gate)
+        {
+            _memoryKey = key;
+            _memoryCurrent = current;
         }
     }
 

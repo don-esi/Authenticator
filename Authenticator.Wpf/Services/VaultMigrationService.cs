@@ -58,14 +58,18 @@ public sealed class VaultMigrationService
 
     private static bool IsSchemaAlreadyEnsured()
     {
+        // Prefer in-process key first — avoids File.Exists on every import/suppress call.
+        var key = ProcessKey();
+        if (string.Equals(_ensuredProcessKey, key, StringComparison.OrdinalIgnoreCase))
+            return true;
+
         if (SchemaCheckpoint.IsCurrent())
         {
             MarkEnsuredInProcess();
             return true;
         }
 
-        var key = ProcessKey();
-        return string.Equals(_ensuredProcessKey, key, StringComparison.OrdinalIgnoreCase);
+        return false;
     }
 
     private static void MarkEnsuredInProcess() =>
