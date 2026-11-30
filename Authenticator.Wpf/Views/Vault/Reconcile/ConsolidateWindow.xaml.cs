@@ -14,6 +14,7 @@ public partial class ConsolidateWindow
     private bool _closing;
     private Guid? _dragSourceId;
     private bool _showPasswords;
+    private readonly HashSet<TextBox> _passwordBoxes = new();
     private readonly HashSet<string> _providerFilter = new(StringComparer.OrdinalIgnoreCase);
     private string _sortField = "Title";
     private ListSortDirection _sortDir = ListSortDirection.Ascending;
@@ -220,10 +221,7 @@ public partial class ConsolidateWindow
         }
 
         var scroll = _mode == VaultConsolidateMode.Board ? BoardHost : SuggestedHost;
-        var root = _mode == VaultConsolidateMode.Board
-            ? (DependencyObject)BoardPanel
-            : SuggestedPanel;
-        foreach (var box in FindPasswordBoxes(root))
+        foreach (var box in _passwordBoxes)
         {
             if (!IsInViewport(box, scroll))
                 continue;
@@ -267,17 +265,26 @@ public partial class ConsolidateWindow
             box.Text = next;
     }
 
-    private static IEnumerable<TextBox> FindPasswordBoxes(DependencyObject root)
+    private void RegisterPasswordBox(TextBox box)
     {
-        var count = VisualTreeHelper.GetChildrenCount(root);
-        for (var i = 0; i < count; i++)
-        {
-            var child = VisualTreeHelper.GetChild(root, i);
-            if (child is TextBox box && box.Tag is PasswordFieldState)
-                yield return box;
-            foreach (var nested in FindPasswordBoxes(child))
-                yield return nested;
-        }
+        if (!_passwordBoxes.Add(box))
+            return;
+        box.Unloaded += PasswordBox_Unloaded;
+    }
+
+    private void PasswordBox_Unloaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not TextBox box)
+            return;
+        box.Unloaded -= PasswordBox_Unloaded;
+        _passwordBoxes.Remove(box);
+    }
+
+    private void ClearPasswordBoxes()
+    {
+        foreach (var box in _passwordBoxes)
+            box.Unloaded -= PasswordBox_Unloaded;
+        _passwordBoxes.Clear();
     }
 
     private static bool IsInViewport(FrameworkElement element, FrameworkElement viewportHost)

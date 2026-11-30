@@ -6,6 +6,7 @@ public partial class ConsolidateWindow
 {
     private async Task BuildSuggestedAsync(List<VaultItem> filtered, int gen)
     {
+        ClearPasswordBoxes();
         SuggestedPanel.Children.Clear();
         var idSet = filtered.Select(i => i.Id).ToHashSet();
         var snapshot = _items;
@@ -113,6 +114,7 @@ public partial class ConsolidateWindow
 
     private async Task BuildBoardAsync(List<VaultItem> filtered, int gen)
     {
+        ClearPasswordBoxes();
         BoardPanel.Children.Clear();
         var snapshot = filtered.ToList();
         var suggestById = await Task.Run(() =>
@@ -348,6 +350,8 @@ public partial class ConsolidateWindow
                 e.Handled = true;
             };
             body.Children.Add(box);
+            if (password)
+                RegisterPasswordBox(box);
             return box;
         }
 

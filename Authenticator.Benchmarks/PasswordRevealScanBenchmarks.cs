@@ -4,14 +4,15 @@ using BenchmarkDotNet.Order;
 namespace Authenticator.Benchmarks;
 
 /// <summary>
-/// Algorithm proxy for ConsolidateWindow.FindPasswordBoxes: recursive walk of a large tree
-/// then filter "visible" leaves. Measures iterator/type-check overhead without a live WPF tree.
+/// Algorithm proxy for ConsolidateWindow password reveal:
+/// recursive full-tree walk (legacy) vs registered password-box set (current).
 /// </summary>
 [MemoryDiagnoser]
 [Orderer(SummaryOrderPolicy.FastestToSlowest)]
 public class PasswordRevealScanBenchmarks
 {
     private Node _root = null!;
+    private List<Node> _registeredPasswordBoxes = null!;
 
     [Params(500, 2000)]
     public int NodeCount { get; set; }
@@ -21,6 +22,7 @@ public class PasswordRevealScanBenchmarks
     {
         // Fan-out tree: ~NodeCount nodes, ~10% tagged as password boxes, ~25% "in viewport".
         _root = new Node();
+        _registeredPasswordBoxes = new List<Node>();
         var remaining = NodeCount - 1;
         var queue = new Queue<Node>();
         queue.Enqueue(_root);
@@ -38,17 +40,33 @@ public class PasswordRevealScanBenchmarks
                 };
                 parent.Children.Add(child);
                 queue.Enqueue(child);
+                if (child.IsPasswordBox)
+                    _registeredPasswordBoxes.Add(child);
                 id++;
                 remaining--;
             }
         }
     }
 
-    [Benchmark(Description = "Recursive FindPasswordBoxes + viewport filter (current pattern)")]
+    [Benchmark(Baseline = true, Description = "Recursive FindPasswordBoxes + viewport filter (legacy)")]
     public int FindPasswordBoxes_FullTreeThenFilter()
     {
         var count = 0;
         foreach (var box in FindPasswordBoxes(_root))
+        {
+            if (!box.InViewport)
+                continue;
+            count++;
+        }
+
+        return count;
+    }
+
+    [Benchmark(Description = "Registered password boxes + viewport filter")]
+    public int FindPasswordBoxes_RegisteredThenFilter()
+    {
+        var count = 0;
+        foreach (var box in _registeredPasswordBoxes)
         {
             if (!box.InViewport)
                 continue;
