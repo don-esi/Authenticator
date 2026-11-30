@@ -1,6 +1,6 @@
 # Authenticator
 
-Local-first **WPF** authenticator for Windows: TOTP codes + shared password vault on **SQL Server Express**. **No Google account** — Google Authenticator *export* import is supported; Google sign-in is not.
+Local-first **WPF** authenticator for Windows: TOTP codes and a shared **SQL Express** password vault that syncs and reconciles across LastPass, KeePass, and other providers (Diff/consolidate, write-back), plus browser autofill.
 
 **Current release:** [1.2.0](https://github.com/don-esi/Authenticator/releases) (Phases A–C, E–G complete).
 
@@ -39,12 +39,12 @@ Run the newer `AuthenticatorSetup-*.exe` as administrator. Setup uninstalls the 
 
 - **Codes:** TOTP folders, search, sort, condensed / large / squares; QR or manual add; backup codes
 - **Lock:** PIN, YubiKey OTP, Windows Hello; secrets encrypted at rest when unlock is configured
-- **Interop:** JSON import/export; Google Authenticator migration export (not Google sign-in)
 - **Desktop:** edge dock handle, tray, global hotkey
 - **Shared vault:** multi-machine SQL Express SoR, offline encrypted backup, VDEK recovery enroll
-- **Providers:** Connect/Import/Sync (LastPass live + OTP; KeePass `.kdbx`; other backends via JSON façade)
-- **Reconcile:** Diff (per-field Apply + history undo), Consolidate duplicates, favorites across types
+- **Provider sync:** Connect / Import / Sync with LastPass (live + OTP), KeePass `.kdbx` write-back, and other managers via JSON façade — Shared vault is the hub
+- **Reconcile:** Diff (per-field Apply + history undo), Consolidate duplicates so linked vaults match, favorites across types
 - **Autofill:** desktop auto-fill/login + Chrome/Edge/Firefox extension via native messaging
+- **Codes interop:** JSON import/export; Google Authenticator migration *export* import
 
 ## Data layout
 
