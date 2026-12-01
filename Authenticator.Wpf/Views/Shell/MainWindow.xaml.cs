@@ -259,6 +259,8 @@ public partial class MainWindow : Window
             _handleOffsetY = settings.WindowDockHandleOffsetY;
             CacheDockPlacementLocally();
             LoadUiDesktopPrefs();
+            ApplyUiTestDesktopOverrides();
+            InstallUiTestHooks();
             UpdateCollapseButton();
             ApplyTopmost();
 
@@ -658,6 +660,88 @@ public partial class MainWindow : Window
         UpdatePinDockUi();
         ApplyDockHandleAppearance(prefs);
     }
+
+    /// <summary>
+    /// FlaUI day tours set ui-test-hooks.on — keep the shell undocked so dock auto-hide
+    /// cannot pulse expand/collapse under automation.
+    /// </summary>
+    private void ApplyUiTestDesktopOverrides()
+    {
+#if DEBUG
+        if (!UiTestHooksRequested())
+            return;
+
+        _dockPosition = "None";
+        _isCollapsed = false;
+        _dockPinned = true;
+        PinDockButton.IsChecked = true;
+        UpdatePinDockUi();
+#endif
+    }
+
+    private void InstallUiTestHooks()
+    {
+#if DEBUG
+        if (!UiTestHooksRequested() || UiTestHooksPanel is null || UiTestHooksPanel.Children.Count > 0)
+            return;
+
+        UiTestHooksPanel.Visibility = Visibility.Visible;
+        UiTestHooksPanel.Children.Add(MakeUiTestHook("UiTestConsolidate", "UI Test Consolidate", () =>
+        {
+            var win = new ConsolidateWindow { Owner = this };
+            win.ShowDialog();
+        }));
+        // Reconnect saved LastPass/KeePass/etc. with stored debug credentials + import sync.
+        UiTestHooksPanel.Children.Add(MakeUiTestHook(
+            "UiTestReconnectProviders",
+            "UI Test Reconnect Providers",
+            () => VaultPage.UiTestReconnectSavedProviders()));
+#endif
+    }
+
+#if DEBUG
+    private static bool UiTestHooksRequested()
+    {
+        if (string.Equals(
+                Environment.GetEnvironmentVariable("AUTHN_UI_TEST_HOOKS"),
+                "1",
+                StringComparison.Ordinal))
+            return true;
+
+        try
+        {
+            var marker = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Authenticator",
+                "ui-test-hooks.on");
+            return File.Exists(marker);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static Button MakeUiTestHook(string automationId, string name, Action action)
+    {
+        var btn = new Button
+        {
+            Content = name,
+            MinWidth = 28,
+            MinHeight = 28,
+            Padding = new Thickness(4, 2, 4, 2),
+            Margin = new Thickness(0, 0, 4, 0),
+            Opacity = 0.15,
+            Focusable = true,
+            IsTabStop = true,
+            ToolTip = name
+        };
+        AutomationProperties.SetAutomationId(btn, automationId);
+        AutomationProperties.SetName(btn, name);
+        btn.Click += (_, _) => action();
+        return btn;
+    }
+#endif
 
     private void PersistDockPinned()
     {

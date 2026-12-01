@@ -645,6 +645,7 @@ public partial class VaultView
     private void ShowStatusToast(string message)
     {
         ToastText.Text = message;
+        AutomationProperties.SetName(ToastText, message);
         _toastTimer.Stop();
         StatusToast.Visibility = Visibility.Visible;
         _toastTimer.Start();
@@ -699,16 +700,126 @@ public partial class VaultView
         await ReloadAfterReconcileAsync();
     }
 
+    /// <summary>Called from MainWindow DEBUG hooks so FlaUI can open dialogs without ContextMenu.</summary>
+    public void UiTestOpenConsolidate() => _ = OpenConsolidateAsync();
+
+    /// <summary>
+    /// DEBUG UI-tour: reconnect every saved provider with stored credentials (no MFA prompts beyond
+    /// what ConnectAsync already needs), then import-sync. Quiet — no success AppDialogs.
+    /// </summary>
+    public void UiTestReconnectSavedProviders() => _ = UiTestReconnectSavedProvidersAsync();
+
+    private async Task UiTestReconnectSavedProvidersAsync()
+    {
+        var marker = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Authenticator",
+            "ui-test-reconnect.done");
+        try { File.Delete(marker); } catch { /* ignore */ }
+
+        var saved = ProviderSessionService.Instance.SavedConnections.ToList();
+        if (saved.Count == 0)
+        {
+            ShowStatusToast("UI test: no saved providers");
+            WriteUiTestMarker(marker, "none");
+            return;
+        }
+
+        SetBusy(true, "Reconnecting providers…");
+        var ok = 0;
+        var failed = 0;
+        try
+        {
+            foreach (var conn in saved)
+            {
+                try
+                {
+                    await ProviderSessionService.Instance.EnsureConnectedAsync(conn.ProviderId);
+                    ok++;
+                }
+                catch (Exception ex)
+                {
+                    failed++;
+                    LoggingConfiguration.LogException(
+                        ex,
+                        $"UI test reconnect failed for {conn.ProviderId}.",
+                        nameof(VaultView));
+                }
+            }
+
+            SetBusy(true, "Syncing providers…");
+            try
+            {
+                await Task.Run(async () =>
+                    await ProviderSessionService.Instance.SyncAllImportAsync().ConfigureAwait(false));
+            }
+            catch (Exception ex)
+            {
+                LoggingConfiguration.LogException(ex, "UI test SyncAllImport failed.", nameof(VaultView));
+            }
+
+            await ReloadAsync();
+            ShowStatusToast($"UI test reconnect: {ok} ok · {failed} failed");
+            WriteUiTestMarker(marker, $"{ok} ok · {failed} failed");
+        }
+        finally
+        {
+            SetBusy(false);
+            if (!File.Exists(marker))
+                WriteUiTestMarker(marker, $"incomplete · {ok} ok · {failed} failed");
+        }
+    }
+
+    private static void WriteUiTestMarker(string path, string body)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, body);
+        }
+        catch
+        {
+            // ignore
+        }
+    }
+
     private static MenuItem MakeMenu(string header, Action action)
     {
         var item = new MenuItem { Header = header };
         // Defer until the ContextMenu has closed — ShowDialog from a menu Click is a no-op.
+        // Cap re-queues so a stuck IsOpen cannot spin ApplicationIdle forever (UI tests / FlaUI).
         item.Click += (_, _) =>
         {
             var dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
-            dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, action);
+            var menu = FindParentContextMenu(item);
+            var attempts = 0;
+            void RunWhenClosed()
+            {
+                if (menu is { IsOpen: true } && attempts++ < 30)
+                {
+                    dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, RunWhenClosed);
+                    return;
+                }
+
+                menu?.SetCurrentValue(ContextMenu.IsOpenProperty, false);
+                action();
+            }
+
+            dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, RunWhenClosed);
         };
         return item;
+    }
+
+    private static ContextMenu? FindParentContextMenu(DependencyObject? node)
+    {
+        while (node is not null)
+        {
+            if (node is ContextMenu menu)
+                return menu;
+            node = LogicalTreeHelper.GetParent(node) ?? VisualTreeHelper.GetParent(node);
+        }
+
+        return null;
     }
 
     public async Task AddNewAsync()
@@ -817,6 +928,7 @@ public partial class VaultView
             BusyIndicator.Header = header;
         BusyOverlay.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         BusyIndicator.IsBusy = busy;
+        AutomationProperties.SetName(BusyOverlay, busy ? (header ?? "Vault busy") : "Vault idle");
     }
 
     private static string FormatSyncError(Exception ex)
@@ -956,12 +1068,8 @@ public partial class VaultView
         menu.Items.Add(MakeMenu("Import from…", () => _ = ImportFromProviderAsync()));
         menu.Items.Add(MakeMenu("Reconcile history…", () => OpenReconcileHistory()));
 
-        var suggestCount = VaultImportService.BuildSuggestedGroups(_all).Count;
-        menu.Items.Add(MakeMenu(
-            suggestCount > 0
-                ? $"Consolidate duplicates ({suggestCount})…"
-                : "Consolidate duplicates…",
-            () => _ = OpenConsolidateAsync()));
+        // Never run BuildSuggestedGroups here — large vaults froze the UI (and FlaUI) for minutes.
+        menu.Items.Add(MakeMenu("Consolidate duplicates…", () => _ = OpenConsolidateAsync()));
 
         var conflictCount = _allRowsView.Count(r => r.HasMismatch);
         if (conflictCount > 0)

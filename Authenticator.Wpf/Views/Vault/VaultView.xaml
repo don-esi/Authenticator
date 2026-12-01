@@ -352,6 +352,8 @@
 				<syncfusion:SfTextBoxExt
 					x:Name="SearchBox"
 					Watermark="Search title, username, URL, password"
+					AutomationProperties.AutomationId="VaultSearchBox"
+					AutomationProperties.Name="Search vault"
 					Padding="8,6,28,6"
 					TextChanged="SearchBox_TextChanged" />
 				<Button x:Name="SearchClearButton"
@@ -464,7 +466,9 @@
 				Background="#99FFFFFF"
 				Panel.ZIndex="80"
 				Visibility="Collapsed"
-				IsHitTestVisible="True">
+				IsHitTestVisible="True"
+				AutomationProperties.AutomationId="VaultBusyOverlay"
+				AutomationProperties.Name="Vault busy">
 				<syncfusion:SfBusyIndicator
 					x:Name="BusyIndicator"
 					Width="140"
@@ -478,5 +482,6 @@
 					ViewboxWidth="56" />
 			</Border>
 		</Grid>
+
 	</Grid>
 </UserControl>

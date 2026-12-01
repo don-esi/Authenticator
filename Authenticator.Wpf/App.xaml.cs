@@ -6,6 +6,8 @@ public partial class App : Application
     private GlobalHotkeyService? _hotkey;
     private MainWindow? _mainWindow;
     private bool _exiting;
+    private bool _secondaryInitStarted;
+    private bool _hotkeyEnabledPreferred = true;
 
     public App()
     {
@@ -27,6 +29,7 @@ public partial class App : Application
         };
 
         var prefs = new CodesUiPreferences().Load();
+        _hotkeyEnabledPreferred = prefs.GlobalHotkeyEnabled;
         ThemeService.Initialize(prefs.ThemeMode);
         SyncfusionBootstrap.Initialize();
         LoggingConfiguration.LogInfo("WPF application launch started.", nameof(App));
@@ -36,23 +39,52 @@ public partial class App : Application
         _mainWindow = new MainWindow();
         MainWindow = _mainWindow;
         SyncfusionBootstrap.ApplyTo(_mainWindow);
+        _mainWindow.ContentRendered += MainWindow_FirstContentRendered;
         _mainWindow.Show();
-
-        _tray = new TrayIconService();
-        _tray.Initialize();
-        _tray.OpenRequested += (_, _) => Dispatcher.Invoke(() => _mainWindow?.TryShowForUser());
-        _tray.ExitRequested += (_, _) => Dispatcher.Invoke(RequestExit);
-
-        _hotkey = new GlobalHotkeyService();
-        _hotkey.Attach(_mainWindow);
-        _hotkey.HotkeyPressed += (_, _) => Dispatcher.Invoke(() => _mainWindow?.TryShowForUser());
-        ApplyHotkeyPreference(prefs.GlobalHotkeyEnabled);
 
         base.OnStartup(e);
     }
 
+    /// <summary>
+    /// Tray / hotkey are not needed for first paint — defer until after ContentRendered + idle.
+    /// </summary>
+    private void MainWindow_FirstContentRendered(object? sender, EventArgs e)
+    {
+        if (sender is Window window)
+            window.ContentRendered -= MainWindow_FirstContentRendered;
+
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, InitializeSecondaryServices);
+    }
+
+    private void InitializeSecondaryServices()
+    {
+        if (_secondaryInitStarted || _exiting || _mainWindow is null)
+            return;
+        _secondaryInitStarted = true;
+
+        try
+        {
+            _tray = new TrayIconService();
+            _tray.Initialize();
+            _tray.OpenRequested += (_, _) => Dispatcher.Invoke(() => _mainWindow?.TryShowForUser());
+            _tray.ExitRequested += (_, _) => Dispatcher.Invoke(RequestExit);
+
+            _hotkey = new GlobalHotkeyService();
+            _hotkey.Attach(_mainWindow);
+            _hotkey.HotkeyPressed += (_, _) => Dispatcher.Invoke(() => _mainWindow?.TryShowForUser());
+            ApplyHotkeyPreference(_hotkeyEnabledPreferred);
+
+            LoggingConfiguration.LogInfo("Tray and global hotkey initialized (post-first-frame).", nameof(App));
+        }
+        catch (Exception ex)
+        {
+            LoggingConfiguration.LogException(ex, "Deferred tray/hotkey init failed.", nameof(App));
+        }
+    }
+
     public void ApplyHotkeyPreference(bool enabled)
     {
+        _hotkeyEnabledPreferred = enabled;
         if (_hotkey is null)
             return;
 

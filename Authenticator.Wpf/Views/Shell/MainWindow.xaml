@@ -50,6 +50,7 @@
 					x:Name="TopCodesTab"
 					Click="TopCodesTab_Click"
 					Style="{StaticResource TextActionButton}"
+					AutomationProperties.Name="2FA Codes"
 					Content="2FA Codes" />
 				<Button
 					x:Name="TopVaultTab"
@@ -57,6 +58,7 @@
 					Click="TopVaultTab_Click"
 					Foreground="{DynamicResource SecondaryTextBrush}"
 					Style="{StaticResource TextActionButton}"
+					AutomationProperties.Name="Vault"
 					Content="Vault" />
 				<TextBlock
 					x:Name="OfflineBadge"
@@ -124,19 +126,22 @@
 					<ColumnDefinition Width="Auto" />
 				</Grid.ColumnDefinitions>
 				<StackPanel x:Name="CodesContextBar" Orientation="Horizontal">
-					<Button x:Name="CodesNavButton" Click="CodesNav_Click" Style="{StaticResource TextActionButton}" Margin="0,0,4,0">
+					<Button x:Name="CodesNavButton" Click="CodesNav_Click" Style="{StaticResource TextActionButton}" Margin="0,0,4,0"
+						AutomationProperties.Name="Codes">
 						<StackPanel>
 							<TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE192;" />
 							<TextBlock HorizontalAlignment="Center" FontSize="11" Text="Codes" />
 						</StackPanel>
 					</Button>
-					<Button x:Name="BackupNavButton" Click="BackupNav_Click" Foreground="{DynamicResource SecondaryTextBrush}" Style="{StaticResource TextActionButton}" Margin="0,0,4,0">
+					<Button x:Name="BackupNavButton" Click="BackupNav_Click" Foreground="{DynamicResource SecondaryTextBrush}" Style="{StaticResource TextActionButton}" Margin="0,0,4,0"
+						AutomationProperties.Name="Backup">
 						<StackPanel>
 							<TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE72C;" />
 							<TextBlock HorizontalAlignment="Center" FontSize="11" Text="Backup" />
 						</StackPanel>
 					</Button>
-					<Button x:Name="CodesFavoritesButton" Click="CodesFavorites_Click" Foreground="{DynamicResource SecondaryTextBrush}" Style="{StaticResource TextActionButton}" Margin="0,0,4,0">
+					<Button x:Name="CodesFavoritesButton" Click="CodesFavorites_Click" Foreground="{DynamicResource SecondaryTextBrush}" Style="{StaticResource TextActionButton}" Margin="0,0,4,0"
+						AutomationProperties.Name="Favorites">
 						<StackPanel>
 							<TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE734;" />
 							<TextBlock HorizontalAlignment="Center" FontSize="11" Text="Favorites" />
@@ -144,25 +149,29 @@
 					</Button>
 				</StackPanel>
 				<StackPanel x:Name="VaultContextBar" Orientation="Horizontal" Visibility="Collapsed">
-					<Button Click="VaultAll_Click" Style="{StaticResource TextActionButton}" Margin="0,0,4,0">
+					<Button x:Name="VaultAllButton" Click="VaultAll_Click" Style="{StaticResource TextActionButton}" Margin="0,0,4,0"
+						AutomationProperties.Name="All">
 						<StackPanel>
 							<TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE8F1;" />
 							<TextBlock HorizontalAlignment="Center" FontSize="11" Text="All" />
 						</StackPanel>
 					</Button>
-					<Button Click="VaultFavorites_Click" Style="{StaticResource TextActionButton}" Margin="0,0,4,0">
+					<Button x:Name="VaultFavoritesButton" Click="VaultFavorites_Click" Style="{StaticResource TextActionButton}" Margin="0,0,4,0"
+						AutomationProperties.Name="Vault Favorites">
 						<StackPanel>
 							<TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE734;" />
 							<TextBlock HorizontalAlignment="Center" FontSize="11" Text="Favorites" />
 						</StackPanel>
 					</Button>
-					<Button Click="VaultAdd_Click" Style="{StaticResource TextActionButton}" Margin="0,0,4,0">
+					<Button x:Name="VaultAddButton" Click="VaultAdd_Click" Style="{StaticResource TextActionButton}" Margin="0,0,4,0"
+						AutomationProperties.Name="Add">
 						<StackPanel>
 							<TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE710;" />
 							<TextBlock HorizontalAlignment="Center" FontSize="11" Text="Add" />
 						</StackPanel>
 					</Button>
 					<Button x:Name="VaultProvidersButton" Click="VaultProviders_Click" Style="{StaticResource TextActionButton}" Margin="0,0,4,0"
+						AutomationProperties.Name="Providers"
 						ToolTip="Connect to or import from password managers">
 						<StackPanel>
 							<TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE8B5;" />
@@ -171,13 +180,17 @@
 					</Button>
 				</StackPanel>
 				<StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-					<Button x:Name="SettingsNavButton" Click="SettingsNav_Click" Foreground="{DynamicResource SecondaryTextBrush}" Style="{StaticResource TextActionButton}" Margin="0,0,4,0">
+					<!-- Debug FlaUI targets; filled when ui-test-hooks.on is present. -->
+					<StackPanel x:Name="UiTestHooksPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,4,0" />
+					<Button x:Name="SettingsNavButton" Click="SettingsNav_Click" Foreground="{DynamicResource SecondaryTextBrush}" Style="{StaticResource TextActionButton}" Margin="0,0,4,0"
+						AutomationProperties.Name="Settings">
 						<StackPanel>
 							<TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE713;" />
 							<TextBlock HorizontalAlignment="Center" FontSize="11" Text="Settings" />
 						</StackPanel>
 					</Button>
-					<Button Click="LockNow_Click" Style="{StaticResource TextActionButton}" Margin="0,0,4,0" ToolTip="Lock">
+					<Button Click="LockNow_Click" Style="{StaticResource TextActionButton}" Margin="0,0,4,0" ToolTip="Lock"
+						AutomationProperties.Name="Lock">
 						<TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE72E;" />
 					</Button>
 					<ToggleButton

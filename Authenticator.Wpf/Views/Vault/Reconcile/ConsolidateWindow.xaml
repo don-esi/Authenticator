@@ -94,10 +94,13 @@
 
 			<StackPanel Orientation="Horizontal" VerticalAlignment="Center">
 				<ToggleButton x:Name="ModeSuggested" Content="Suggested" Style="{StaticResource ModeChip}"
+					AutomationProperties.Name="Suggested"
 					Checked="Mode_Checked" Unchecked="Mode_Unchecked" />
 				<ToggleButton x:Name="ModeBoard" Content="Board" Style="{StaticResource ModeChip}"
+					AutomationProperties.Name="Board"
 					Checked="Mode_Checked" Unchecked="Mode_Unchecked" />
 				<ToggleButton x:Name="ModeSelect" Content="Select" Style="{StaticResource ModeChip}"
+					AutomationProperties.Name="Select"
 					Checked="Mode_Checked" Unchecked="Mode_Unchecked" />
 			</StackPanel>
 

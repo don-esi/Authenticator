@@ -56,6 +56,7 @@
 						<TextBox x:Name="TitleBox"
 							Style="{StaticResource DialogInput}"
 							Margin="0,0,0,12"
+							AutomationProperties.AutomationId="TitleBox"
 							AutomationProperties.Name="Title" />
 
 						<!-- Login / credential-shaped types -->
@@ -64,6 +65,7 @@
 							<TextBox x:Name="UserBox"
 								Style="{StaticResource DialogInput}"
 								Margin="0,0,0,12"
+								AutomationProperties.AutomationId="UserBox"
 								AutomationProperties.Name="Username" />
 
 							<TextBlock Text="Password" Style="{StaticResource DialogLabel}" />
@@ -76,6 +78,7 @@
 								<Grid>
 									<PasswordBox x:Name="PassMasked"
 										Style="{StaticResource DialogPassword}"
+										AutomationProperties.AutomationId="PassMasked"
 										AutomationProperties.Name="Password" />
 									<!-- Shown when a stored password exists but is not yet revealed/edited. -->
 									<TextBlock x:Name="PassPlaceholder"
@@ -89,6 +92,7 @@
 								<TextBox x:Name="PassPlain"
 									Style="{StaticResource DialogInput}"
 									Visibility="Collapsed"
+									AutomationProperties.AutomationId="PassPlain"
 									AutomationProperties.Name="Password (visible)" />
 								<Button x:Name="RevealPassButton"
 									Grid.Column="1"
@@ -112,6 +116,7 @@
 								<TextBox x:Name="UrlBox"
 									Style="{StaticResource DialogInput}"
 									Margin="0,0,0,12"
+									AutomationProperties.AutomationId="UrlBox"
 									AutomationProperties.Name="URL" />
 
 								<TextBlock Text="Also match domains" Style="{StaticResource DialogLabel}" />
@@ -123,6 +128,7 @@
 									VerticalScrollBarVisibility="Auto"
 									VerticalContentAlignment="Top"
 									Margin="0,0,0,4"
+									AutomationProperties.AutomationId="EquivalentDomainsBox"
 									AutomationProperties.Name="Also match domains"
 									ToolTip="Extra hosts this login matches (one per line), e.g. x.ai and grok.com." />
 								<TextBlock Margin="0,0,0,12"
@@ -163,6 +169,7 @@
 							VerticalScrollBarVisibility="Auto"
 							VerticalContentAlignment="Top"
 							Margin="0,0,0,12"
+							AutomationProperties.AutomationId="NotesBox"
 							AutomationProperties.Name="Notes" />
 
 						<StackPanel x:Name="LoginExtrasPanel">

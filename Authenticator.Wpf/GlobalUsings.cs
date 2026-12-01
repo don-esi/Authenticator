@@ -6,6 +6,7 @@ global using System.Runtime.InteropServices;
 global using System.Text;
 global using System.Text.Json;
 global using System.Windows;
+global using System.Windows.Automation;
 global using System.Windows.Controls;
 global using System.Windows.Input;
 global using System.Windows.Media;

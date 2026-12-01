@@ -50,6 +50,7 @@
                                  Style="{StaticResource FieldBox}"
                                  MaxLength="200"
                                  Margin="0,2,0,8"
+                                 AutomationProperties.AutomationId="ServiceNameBox"
                                  AutomationProperties.Name="Service name" />
                         <Border Height="1" Background="{DynamicResource BorderBrushColor}" Margin="0,0,0,8" />
 
@@ -58,6 +59,7 @@
                                  Style="{StaticResource FieldBox}"
                                  MaxLength="500"
                                  Margin="0,2,0,8"
+                                 AutomationProperties.AutomationId="ServiceUrlBox"
                                  AutomationProperties.Name="URL" />
                         <Border Height="1" Background="{DynamicResource BorderBrushColor}" Margin="0,0,0,8" />
 
@@ -66,6 +68,7 @@
                                  Style="{StaticResource FieldBox}"
                                  MaxLength="200"
                                  Margin="0,2,0,8"
+                                 AutomationProperties.AutomationId="UsernameBox"
                                  AutomationProperties.Name="Username" />
                         <Border Height="1" Background="{DynamicResource BorderBrushColor}" Margin="0,0,0,8" />
 
@@ -77,6 +80,7 @@
                                  MinHeight="56"
                                  VerticalScrollBarVisibility="Auto"
                                  Margin="0,2,0,8"
+                                 AutomationProperties.AutomationId="SecretKeyBox"
                                  AutomationProperties.Name="Secret key" />
                         <Border Height="1" Background="{DynamicResource BorderBrushColor}" Margin="0,0,0,8" />
 
@@ -140,6 +144,7 @@
                                  Height="120"
                                  VerticalScrollBarVisibility="Auto"
                                  VerticalContentAlignment="Top"
+                                 AutomationProperties.AutomationId="BackupCodesBox"
                                  AutomationProperties.Name="Backup codes" />
                     </StackPanel>
                 </Border>

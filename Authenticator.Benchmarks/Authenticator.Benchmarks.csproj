@@ -12,6 +12,8 @@
 
   <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" Version="0.15.8" />
+    <!-- Floor above BenchmarkDotNet's vulnerable 8.x transitive; 11.* allows patch float. -->
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="11.*" />
   </ItemGroup>
 
   <ItemGroup>

@@ -7,6 +7,7 @@
   <Project Path="Authenticator.Crypto/Authenticator.Crypto.csproj" />
   <Project Path="Authenticator.NativeHost/Authenticator.NativeHost.csproj" />
   <Project Path="Authenticator.Tests/Authenticator.Tests.csproj" />
+  <Project Path="Authenticator.UiTests/Authenticator.UiTests.csproj" />
   <Project Path="Authenticator.Wpf/Authenticator.Wpf.csproj" />
   <Project Path="Authenticator.Benchmarks/Authenticator.Benchmarks.csproj" />
   <Project Path="packaging/GenerateChromePem/GenerateChromePem.csproj" />

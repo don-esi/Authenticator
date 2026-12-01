@@ -2,13 +2,12 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using Authenticator.Crypto;
 using Authenticator.Tests.Infrastructure;
-using Xunit.Abstractions;
 
 namespace Authenticator.Tests.Crypto;
 
 /// <summary>
 /// End-to-end effectiveness + timing report for the vault crypto stack.
-/// Run with: dotnet test --filter Category=Effectiveness -v n
+/// Run with: dotnet test --project Authenticator.Tests -- --filter-trait "Category=Effectiveness"
 /// </summary>
 public sealed class CryptoEffectivenessSuite
 {
