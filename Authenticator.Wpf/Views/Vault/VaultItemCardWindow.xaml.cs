@@ -333,19 +333,18 @@ public partial class VaultItemCardWindow : Window
     private async void Delete_Click(object sender, RoutedEventArgs e)
     {
         var title = _item?.Title ?? "this item";
-        if (!AppDialog.Confirm(
-                this,
-                $"Delete “{title}”?",
-                "Delete",
-                confirmText: "Delete",
-                kind: AppDialogKind.Warning))
+        var choice = VaultDeletePrompt.Show(this, title, VaultDeletePrompt.ProvidersFrom(_item));
+        if (choice is null)
             return;
 
         try
         {
-            await _vault.DeleteAsync(_itemId);
+            await new VaultImportService().DeleteSelectedAsync(_itemId, choice.ProviderIds, choice.DeleteVault);
             _onChanged?.Invoke();
-            Close();
+            if (choice.DeleteVault)
+                Close();
+            else
+                await ReloadAsync();
         }
         catch (Exception ex)
         {

@@ -938,26 +938,20 @@ public partial class DiffMatchWindow
     {
         var providers = _sources
             .Where(s => !s.IsVault)
-            .Select(s => s.DisplayName)
+            .Select(s => (s.Id, s.DisplayName))
             .ToList();
-        var providerList = providers.Count == 0
-            ? "Shared vault only (no linked providers)."
-            : "Shared + " + string.Join(", ", providers) + ".";
-
-        if (!AppDialog.Confirm(
-                this,
-                $"Delete this entry from all sources?\n\n{providerList}\n\nShared is soft-deleted. Linked origins are deleted remotely when the provider supports it (otherwise suppressed from Sync).",
-                "Delete this entry",
-                confirmText: "Delete everywhere"))
+        var choice = VaultDeletePrompt.Show(this, _item.Title ?? "this item", providers);
+        if (choice is null)
             return;
 
         try
         {
             var result = await Task.Run(
-                async () => await _import.DeleteEverywhereAsync(_item.Id).ConfigureAwait(false));
+                async () => await _import.DeleteSelectedAsync(
+                    _item.Id, choice.ProviderIds, choice.DeleteVault).ConfigureAwait(false));
 
             var msg =
-                $"Deleted from Shared." +
+                (result.VaultDeleted ? "Deleted from Shared." : "Shared vault entry kept.") +
                 $"\nProviders: {result.ProvidersDeleted} deleted, {result.ProvidersSkipped} skipped, {result.ProvidersFailed} failed.";
             if (result.Messages.Count > 0)
                 msg += "\n" + string.Join("\n", result.Messages.Take(8));
@@ -968,8 +962,11 @@ public partial class DiffMatchWindow
                 "Delete this entry",
                 result.ProvidersFailed > 0 ? AppDialogKind.Warning : AppDialogKind.Info);
 
-            DialogResult = true;
-            Close();
+            if (result.VaultDeleted)
+            {
+                DialogResult = true;
+                Close();
+            }
         }
         catch (Exception ex)
         {

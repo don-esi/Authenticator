@@ -492,16 +492,31 @@ public partial class VaultView
         if (sender is not FrameworkElement { Tag: VaultRow row })
             return;
         CloseOpenSlide();
-        if (!AppDialog.Confirm(
-                Window.GetWindow(this),
-                $"Delete “{row.SortTitle}”?",
-                "Delete",
-                confirmText: "Delete",
-                kind: AppDialogKind.Warning))
-            return;
-        await _vault.DeleteAsync(row.Id);
-        await ReloadAsync();
         e.Handled = true;
+        var item = _all.FirstOrDefault(i => i.Id == row.Id) ?? await _vault.GetByIdAsync(row.Id);
+        var choice = VaultDeletePrompt.Show(
+            Window.GetWindow(this),
+            row.SortTitle,
+            VaultDeletePrompt.ProvidersFrom(item));
+        if (choice is null)
+            return;
+
+        try
+        {
+            var result = await new VaultImportService().DeleteSelectedAsync(
+                row.Id,
+                choice.ProviderIds,
+                choice.DeleteVault);
+            await ReloadAsync();
+            var where = choice.DeleteVault ? "Shared" : "providers only";
+            ShowStatusToast(
+                $"Deleted ({where}): {result.ProvidersDeleted} provider(s), {result.ProvidersFailed} failed");
+        }
+        catch (Exception ex)
+        {
+            LoggingConfiguration.LogException(ex, $"Delete failed for vault item {row.Id}.", nameof(VaultView));
+            AppDialog.Alert(Window.GetWindow(this), ex.Message, "Delete", AppDialogKind.Warning);
+        }
     }
 
     private async void Favorite_Click(object sender, RoutedEventArgs e)

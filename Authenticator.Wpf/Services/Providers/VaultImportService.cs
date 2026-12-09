@@ -531,8 +531,20 @@ public sealed partial class VaultImportService
     /// Delete this Shared vault row and every linked provider origin (remote delete when supported).
     /// Suppresses origins that cannot be deleted so Sync will not resurrect them.
     /// </summary>
-    public async Task<VaultDeleteEverywhereResult> DeleteEverywhereAsync(
+    public Task<VaultDeleteEverywhereResult> DeleteEverywhereAsync(
         Guid itemId,
+        CancellationToken ct = default) =>
+        DeleteSelectedAsync(itemId, providerIds: null, deleteVault: true, ct);
+
+    /// <summary>
+    /// Soft-delete the Shared row and/or selected linked provider origins.
+    /// <paramref name="providerIds"/> null means every linked provider. Unselected origins stay linked
+    /// so Sync can still see them; deleted origins are suppressed when remote delete is unavailable.
+    /// </summary>
+    public async Task<VaultDeleteEverywhereResult> DeleteSelectedAsync(
+        Guid itemId,
+        IReadOnlyCollection<string>? providerIds,
+        bool deleteVault,
         CancellationToken ct = default)
     {
         var result = new VaultDeleteEverywhereResult();
@@ -545,7 +557,12 @@ public sealed partial class VaultImportService
             .Where(l => !string.IsNullOrWhiteSpace(l.Provider) &&
                         !string.Equals(l.Provider, "Shared", StringComparison.OrdinalIgnoreCase) &&
                         !string.IsNullOrWhiteSpace(l.ExternalId))
+            .Where(l => providerIds is null ||
+                        providerIds.Contains(l.Provider, StringComparer.OrdinalIgnoreCase))
             .ToList();
+
+        if (!deleteVault && links.Count == 0)
+            throw new InvalidOperationException("Select the vault entry and/or at least one provider.");
 
         foreach (var link in links)
         {
@@ -578,12 +595,20 @@ public sealed partial class VaultImportService
             }
         }
 
-        await RemoveAllLinksForItemAsync(itemId, ct);
-        await _items.DeleteAsync(itemId, softDelete: true, ct);
-        result.VaultDeleted = true;
+        if (deleteVault)
+        {
+            await RemoveAllLinksForItemAsync(itemId, ct);
+            await _items.DeleteAsync(itemId, softDelete: true, ct);
+            result.VaultDeleted = true;
+        }
+        else
+        {
+            foreach (var link in links)
+                await RemoveLinkAsync(itemId, link.Provider, ct);
+        }
 
         LoggingConfiguration.LogInfo(
-            $"DeleteEverywhere {itemId}: vault soft-deleted; remotes del={result.ProvidersDeleted} fail={result.ProvidersFailed} skip={result.ProvidersSkipped}.",
+            $"DeleteSelected {itemId}: vault={(result.VaultDeleted ? "soft-deleted" : "kept")}; remotes del={result.ProvidersDeleted} fail={result.ProvidersFailed} skip={result.ProvidersSkipped}.",
             nameof(VaultImportService));
         return result;
     }

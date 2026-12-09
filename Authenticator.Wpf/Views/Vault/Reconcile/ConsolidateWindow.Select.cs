@@ -85,15 +85,42 @@ public partial class ConsolidateWindow
     private async Task DeleteItemsAsync(IReadOnlyList<Guid> ids)
     {
         if (ids.Count == 0) return;
+
+        if (ids.Count == 1)
+        {
+            var item = _items.FirstOrDefault(i => i.Id == ids[0]);
+            var choice = VaultDeletePrompt.Show(
+                this,
+                item?.Title ?? "this item",
+                VaultDeletePrompt.ProvidersFrom(item));
+            if (choice is null) return;
+            try
+            {
+                var result = await _import.DeleteSelectedAsync(ids[0], choice.ProviderIds, choice.DeleteVault);
+                _changedAny = true;
+                StatusText.Text = choice.DeleteVault
+                    ? $"Deleted vault + {result.ProvidersDeleted} provider(s)."
+                    : $"Deleted {result.ProvidersDeleted} provider origin(s); vault kept.";
+                await ReloadAsync();
+            }
+            catch (Exception ex) { AppDialog.Alert(this, ex.Message, "Delete", AppDialogKind.Warning); }
+            return;
+        }
+
         var titles = ids.Select(id => _items.FirstOrDefault(i => i.Id == id)?.Title ?? id.ToString("N")[..8]).Take(5).ToList();
         var more = ids.Count > 5 ? $" (+{ids.Count - 5} more)" : "";
-        if (!AppDialog.Confirm(this, $"Soft-delete {ids.Count} vault item(s)?\n\n{string.Join("\n", titles)}{more}", "Delete", confirmText: "Delete"))
+        if (!AppDialog.Confirm(
+                this,
+                $"Delete {ids.Count} vault item(s) everywhere (Shared + every linked provider)?\n\n{string.Join("\n", titles)}{more}",
+                "Delete everywhere",
+                confirmText: "Delete everywhere"))
             return;
         try
         {
-            foreach (var id in ids) await _vault.DeleteAsync(id, softDelete: true);
+            foreach (var id in ids)
+                await _import.DeleteEverywhereAsync(id);
             _changedAny = true;
-            StatusText.Text = $"Deleted {ids.Count} item(s).";
+            StatusText.Text = $"Deleted {ids.Count} item(s) everywhere.";
             await ReloadAsync();
         }
         catch (Exception ex) { AppDialog.Alert(this, ex.Message, "Delete", AppDialogKind.Warning); }
