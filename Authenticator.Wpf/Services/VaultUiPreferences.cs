@@ -28,6 +28,12 @@ public sealed class VaultUiPreferencesState
     public VaultSortMode SortMode { get; set; } = VaultSortMode.TitleAsc;
     public VaultGroupMode GroupMode { get; set; } = VaultGroupMode.None;
     public VaultConsolidateMode ConsolidateMode { get; set; } = VaultConsolidateMode.Suggested;
+
+    /// <summary>Skip Update-all / Vault-only confirm on consolidate Accept/merge.</summary>
+    public bool ConsolidateSkipMergeConfirm { get; set; }
+
+    /// <summary>When skip-confirm is on: true = Update all linked providers, false = vault only.</summary>
+    public bool ConsolidateMergeUpdateLinked { get; set; } = true;
 }
 
 public sealed class VaultUiPreferences

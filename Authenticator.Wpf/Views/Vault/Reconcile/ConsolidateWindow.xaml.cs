@@ -195,6 +195,15 @@ public partial class ConsolidateWindow
         ApplyPasswordRevealToVisible();
     }
 
+    private void History_Click(object sender, RoutedEventArgs e)
+    {
+        if (_closing) return;
+        var win = new ReconcileHistoryWindow { Owner = this };
+        win.ShowDialog();
+        if (!_closing && IsLoaded)
+            _ = ReloadAsync();
+    }
+
     private void SetBusy(bool busy, string? header = null)
     {
         if (!IsLoaded)
@@ -251,7 +260,7 @@ public partial class ConsolidateWindow
 
     private void ApplyPasswordBoxDisplay(TextBox box)
     {
-        if (box.Tag is not PasswordFieldState state)
+        if (box.Tag is not ConsolidatePasswordFieldState state)
             return;
         // Leave the focused editor alone — GotFocus already shows plain text.
         if (box.IsKeyboardFocusWithin)
@@ -318,11 +327,6 @@ public partial class ConsolidateWindow
         return null;
     }
 
-    private sealed class PasswordFieldState
-    {
-        public string Plain { get; set; } = "";
-    }
-
     private void SetMode(VaultConsolidateMode mode, bool persist)
     {
         _mode = mode;
@@ -336,8 +340,8 @@ public partial class ConsolidateWindow
         SelectHost.Visibility = mode == VaultConsolidateMode.Select ? Visibility.Visible : Visibility.Collapsed;
         HintText.Text = mode switch
         {
-            VaultConsolidateMode.Suggested => "Edit · drag onto survivor · Delete",
-            VaultConsolidateMode.Board => "Edit · drag any onto survivor · Delete",
+            VaultConsolidateMode.Suggested => "Sources → Accept/Edit · Expand · drag · Delete",
+            VaultConsolidateMode.Board => "Double-click Expand · drag · Automerge · Delete",
             _ => "Sort columns · multi-select Merge/Edit/Delete"
         };
         if (persist)

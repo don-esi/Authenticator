@@ -76,12 +76,18 @@
 					FontWeight="SemiBold"
 					HorizontalAlignment="Center"
 					VerticalAlignment="Center" />
-				<Button x:Name="RevealAllButton"
-					Content="Reveal passwords"
-					HorizontalAlignment="Right"
-					Style="{StaticResource TextActionButton}"
-					Click="RevealAll_Click"
-					ToolTip="Show or hide passwords on all cards and in Select mode" />
+				<StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+					<Button Content="History…"
+						Style="{StaticResource TextActionButton}"
+						Margin="0,0,12,0"
+						Click="History_Click"
+						ToolTip="Undo prior Diff/consolidate merges" />
+					<Button x:Name="RevealAllButton"
+						Content="Reveal passwords"
+						Style="{StaticResource TextActionButton}"
+						Click="RevealAll_Click"
+						ToolTip="Show or hide passwords on all cards and in Select mode" />
+				</StackPanel>
 			</Grid>
 		</Border>
 
@@ -232,7 +238,7 @@
 						Style="{StaticResource PrimaryButton}"
 						Margin="0,0,8,0"
 						Click="SelectMerge_Click"
-						ToolTip="Merge selected rows (offers automerge suggestion first)" />
+						ToolTip="Merge selected rows (Accept/Edit suggested merge, or pick survivor)" />
 					<Button Content="Edit…"
 						Style="{StaticResource SecondaryButton}"
 						Margin="0,0,8,0"
@@ -246,7 +252,7 @@
 						Margin="12,0,0,0"
 						VerticalAlignment="Center"
 						Foreground="{DynamicResource SecondaryTextBrush}"
-						Text="Suggestion = automerge survivor · Created/Updated sortable" />
+						Text="Suggestion = Accept/Edit merge · Created/Updated sortable" />
 				</StackPanel>
 			</Grid>
 		</Grid>
@@ -255,11 +261,14 @@
 			<Grid>
 				<TextBlock x:Name="StatusText"
 					VerticalAlignment="Center"
+					Margin="0,0,100,0"
 					Foreground="{DynamicResource SecondaryTextBrush}"
 					TextWrapping="Wrap"
-					MaxWidth="700" />
+					MaxWidth="780"
+					MaxHeight="88" />
 				<Button Content="Close"
 					HorizontalAlignment="Right"
+					VerticalAlignment="Bottom"
 					Style="{StaticResource SecondaryButton}"
 					Click="Close_Click"
 					AutomationProperties.Name="Close consolidate" />

@@ -45,54 +45,28 @@ public partial class ConsolidateWindow
             var suggested = VaultConsolidateHints.SuggestSurvivor(group.Items);
             var section = new Border { Style = (Style)FindResource("DialogCard"), Margin = new Thickness(0, 0, 0, 12), Padding = new Thickness(12) };
             var stack = new StackPanel();
-
-            var header = new DockPanel { Margin = new Thickness(0, 0, 0, 8), LastChildFill = true };
-            var autoBtn = new Button
-            {
-                Content = suggested is null
-                    ? "Automerge…"
-                    : $"Automerge → {ShortTitle(suggested)}",
-                Style = (Style)FindResource("SecondaryButton"),
-                Padding = new Thickness(10, 4, 10, 4),
-                FontSize = 12,
-                IsEnabled = suggested is not null,
-                ToolTip = "Keep suggested survivor (most links, prefer non-origin mirrors, then newest). Fields: newest non-empty; Notes multi-merged when distinct."
-            };
             var groupItems = group.Items.ToList();
-            autoBtn.Click += async (_, e) =>
-            {
-                e.Handled = true;
-                if (suggested is null) return;
-                await RunAutomergeAsync(suggested.Id, groupItems.Where(i => i.Id != suggested.Id).Select(i => i.Id).ToList());
-            };
-            DockPanel.SetDock(autoBtn, Dock.Right);
-            header.Children.Add(autoBtn);
-            header.Children.Add(new TextBlock
+
+            stack.Children.Add(new TextBlock
             {
                 Text = group.Label + (group.IsExactHost ? "" : " · related hosts"),
                 FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center,
-                TextWrapping = TextWrapping.Wrap
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 8)
             });
-            stack.Children.Add(header);
 
-            if (suggested is not null)
+            var flow = new StackPanel
             {
-                stack.Children.Add(new TextBlock
-                {
-                    Text = $"Suggestion: keep \"{suggested.Title}\" · Updated {VaultConsolidateHints.FormatTimestampLocal(suggested.ModifiedAt ?? suggested.CreatedAt)} · {VaultConsolidateHints.LinkCount(suggested)} link(s)",
-                    FontSize = 12,
-                    Foreground = (Brush)FindResource("BrandBlueBrush"),
-                    Margin = new Thickness(0, 0, 0, 8),
-                    TextWrapping = TextWrapping.Wrap
-                });
-            }
-
-            var wrap = new WrapPanel();
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Top
+            };
             var allow = group.Items.Select(i => i.Id).ToHashSet();
+
+            var wrap = new WrapPanel { VerticalAlignment = VerticalAlignment.Top };
             foreach (var item in group.Items)
             {
-                wrap.Children.Add(CreateCard(item, allow, suggested?.Id));
+                wrap.Children.Add(CreateCard(item, allow, suggested?.Id, compact: true, showAutomerge: false));
                 cardsSinceYield++;
                 if (cardsSinceYield >= CardBuildBatchSize)
                 {
@@ -103,7 +77,35 @@ public partial class ConsolidateWindow
                 }
             }
 
-            stack.Children.Add(wrap);
+            flow.Children.Add(wrap);
+
+            if (suggested is not null)
+            {
+                var donors = groupItems.Where(i => i.Id != suggested.Id).ToList();
+                var selection = VaultConsolidateHints.BuildAutomergeSelection(suggested, donors);
+                flow.Children.Add(new TextBlock
+                {
+                    Text = "→",
+                    FontSize = 26,
+                    FontWeight = FontWeights.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(4, 0, 8, 10),
+                    Foreground = (Brush)FindResource("BrandBlueBrush")
+                });
+                var survivorId = suggested.Id;
+                var donorIds = donors.Select(d => d.Id).ToList();
+                flow.Children.Add(ConsolidateSuggestPreview.BuildResultCard(
+                    this,
+                    suggested,
+                    donors,
+                    selection,
+                    _showPasswords,
+                    onAccept: () => AcceptSuggestedMergeAsync(survivorId, donorIds, selection),
+                    onEdit: () => EditSuggestedMergeAsync(survivorId, donorIds, selection),
+                    registerPasswordBox: RegisterPasswordBox));
+            }
+
+            stack.Children.Add(flow);
             section.Child = stack;
             SuggestedPanel.Children.Add(section);
             await YieldUiAsync();
@@ -189,7 +191,7 @@ public partial class ConsolidateWindow
         SelectList.ItemsSource = null;
         SelectList.ItemsSource = _selectRows;
         UpdateSortHeaderGlyphs();
-        SelectHint.Text = "Select 2+ to Merge · Automerge column = suggested survivor · Del Delete";
+        SelectHint.Text = "Select 2+ to Merge · Automerge = suggested Accept/Edit · Del Delete";
     }
 
     private void ApplySelectSort()
@@ -244,13 +246,14 @@ public partial class ConsolidateWindow
         VaultItem item,
         HashSet<Guid>? allowDropFromGroup,
         Guid? suggestedSurvivorId,
-        bool compact = false)
+        bool compact = false,
+        bool showAutomerge = true)
     {
         var isSuggested = suggestedSurvivorId is Guid sid && sid == item.Id;
         var card = CreateCardChrome(item, isSuggested);
         card.Child = compact
-            ? BuildCompactCardBody(item, allowDropFromGroup, suggestedSurvivorId, isSuggested, card)
-            : BuildEditableCardBody(item, allowDropFromGroup, suggestedSurvivorId, isSuggested);
+            ? BuildCompactCardBody(item, allowDropFromGroup, suggestedSurvivorId, isSuggested, card, showAutomerge)
+            : BuildEditableCardBody(item, allowDropFromGroup, suggestedSurvivorId, isSuggested, showAutomerge);
         AttachCardDragDrop(card, item, allowDropFromGroup);
         return card;
     }
@@ -279,7 +282,8 @@ public partial class ConsolidateWindow
         HashSet<Guid>? allowDropFromGroup,
         Guid? suggestedSurvivorId,
         bool isSuggested,
-        Border card)
+        Border card,
+        bool showAutomerge = true)
     {
         var body = new StackPanel { Width = 220 };
         AddSuggestionBanner(body, suggestedSurvivorId, isSuggested);
@@ -334,25 +338,55 @@ public partial class ConsolidateWindow
             });
         }
 
-        body.Children.Add(BuildCardActions(item, allowDropFromGroup, isSuggested));
+        body.Children.Add(BuildCardActions(item, allowDropFromGroup, isSuggested, showAutomerge));
+
+        var expandBtn = new Button
+        {
+            Content = "Expand",
+            Style = (Style)FindResource("TextActionButton"),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(0, 6, 0, 0),
+            FontSize = 12,
+            ToolTip = "Show editable fields"
+        };
+        expandBtn.Click += (_, e) =>
+        {
+            e.Handled = true;
+            ExpandCard(card, item, allowDropFromGroup, suggestedSurvivorId, isSuggested, showAutomerge);
+        };
+        body.Children.Add(expandBtn);
+
         card.MouseLeftButtonDown += (_, e) =>
         {
             if (e.ClickCount != 2 || _closing)
                 return;
             e.Handled = true;
-            card.Child = BuildEditableCardBody(item, allowDropFromGroup, suggestedSurvivorId, isSuggested);
-            card.ToolTip = null;
-            if (_showPasswords)
-                ApplyPasswordRevealToVisible();
+            ExpandCard(card, item, allowDropFromGroup, suggestedSurvivorId, isSuggested, showAutomerge);
         };
         return body;
+    }
+
+    private void ExpandCard(
+        Border card,
+        VaultItem item,
+        HashSet<Guid>? allowDropFromGroup,
+        Guid? suggestedSurvivorId,
+        bool isSuggested,
+        bool showAutomerge)
+    {
+        if (_closing) return;
+        card.Child = BuildEditableCardBody(item, allowDropFromGroup, suggestedSurvivorId, isSuggested, showAutomerge);
+        card.ToolTip = null;
+        if (_showPasswords)
+            ApplyPasswordRevealToVisible();
     }
 
     private UIElement BuildEditableCardBody(
         VaultItem item,
         HashSet<Guid>? allowDropFromGroup,
         Guid? suggestedSurvivorId,
-        bool isSuggested)
+        bool isSuggested,
+        bool showAutomerge = true)
     {
         var providers = VaultConsolidateHints.FormatProviderTrail(item);
         var body = new StackPanel { Width = 220 };
@@ -385,7 +419,7 @@ public partial class ConsolidateWindow
             });
             var plain = value ?? "";
             // Password fields start masked; Reveal only unmasks cards in the viewport.
-            var passwordState = password ? new PasswordFieldState { Plain = plain } : null;
+            var passwordState = password ? new ConsolidatePasswordFieldState { Plain = plain } : null;
             var box = new TextBox
             {
                 Text = password && plain.Length > 0
@@ -460,7 +494,7 @@ public partial class ConsolidateWindow
             });
         }
 
-        body.Children.Add(BuildCardActions(item, allowDropFromGroup, isSuggested));
+        body.Children.Add(BuildCardActions(item, allowDropFromGroup, isSuggested, showAutomerge));
         return body;
     }
 
@@ -470,7 +504,7 @@ public partial class ConsolidateWindow
         {
             body.Children.Add(new TextBlock
             {
-                Text = "Suggested survivor · automerge",
+                Text = "Base survivor",
                 FontSize = 11,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = (Brush)FindResource("BrandBlueBrush"),
@@ -489,14 +523,18 @@ public partial class ConsolidateWindow
         }
     }
 
-    private StackPanel BuildCardActions(VaultItem item, HashSet<Guid>? allowDropFromGroup, bool isSuggested)
+    private StackPanel BuildCardActions(
+        VaultItem item,
+        HashSet<Guid>? allowDropFromGroup,
+        bool isSuggested,
+        bool showAutomerge = true)
     {
         var actions = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Margin = new Thickness(0, 10, 0, 0)
         };
-        if (isSuggested && allowDropFromGroup is { Count: > 1 })
+        if (showAutomerge && isSuggested && allowDropFromGroup is { Count: > 1 })
         {
             var autoBtn = new Button
             {
@@ -505,7 +543,7 @@ public partial class ConsolidateWindow
                 Padding = new Thickness(8, 2, 8, 2),
                 FontSize = 12,
                 Margin = new Thickness(0, 0, 8, 0),
-                ToolTip = "Merge peers into this suggested survivor (newest field wins)"
+                ToolTip = "Review suggested merge — Accept or Edit"
             };
             autoBtn.Click += async (_, e) =>
             {

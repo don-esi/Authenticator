@@ -109,3 +109,17 @@ public sealed class ConsolidateSuggestGroup
     public List<VaultItem> Items { get; init; } = new();
 }
 
+/// <summary>Resolved automerge fields for Suggested result card / preview dialog.</summary>
+public sealed class MergePreviewFields
+{
+    public string Title { get; init; } = "";
+    public string Username { get; init; } = "";
+    public string Password { get; init; } = "";
+    public string Url { get; init; } = "";
+    public string Notes { get; init; } = "";
+    public string Folder { get; init; } = "";
+    public bool IsFavorite { get; init; }
+    public string ProviderTrail { get; init; } = "";
+    public string Caption { get; init; } = "";
+}
+

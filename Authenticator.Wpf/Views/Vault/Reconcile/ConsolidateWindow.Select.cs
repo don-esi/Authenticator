@@ -30,7 +30,7 @@ public partial class ConsolidateWindow
         if (auto is not null &&
             AppDialog.Confirm(
                 this,
-                $"Use automerge suggestion?\n\nSurvivor: \"{auto.Title}\"\nUpdated: {VaultConsolidateHints.FormatTimestampLocal(auto.ModifiedAt ?? auto.CreatedAt)}\nLinks: {VaultConsolidateHints.LinkCount(auto)}\n\nYes = suggested survivor + newest fields. No = pick survivor manually.",
+                $"Use automerge suggestion?\n\nSurvivor: \"{auto.Title}\"\nUpdated: {VaultConsolidateHints.FormatTimestampLocal(auto.ModifiedAt ?? auto.CreatedAt)}\nLinks: {VaultConsolidateHints.LinkCount(auto)}\n\nYes = review Accept/Edit. No = pick survivor manually.",
                 "Automerge suggestion",
                 confirmText: "Use suggestion",
                 cancelText: "Pick survivor…"))
@@ -143,10 +143,41 @@ public partial class ConsolidateWindow
         if (survivor is null || donors.Count == 0) return;
 
         var selection = VaultConsolidateHints.BuildAutomergeSelection(survivor, donors);
+        var choice = ConsolidateSuggestPreview.ShowDialog(
+            this, survivor, donors, selection, _showPasswords, RegisterPasswordBox);
+        if (choice == SuggestPreviewChoice.Accept)
+        {
+            await CommitMergeAsync(survivorId, donorIds, selection);
+            return;
+        }
+
+        if (choice != SuggestPreviewChoice.Edit) return;
+        await EditSuggestedMergeAsync(survivorId, donorIds, selection);
+    }
+
+    private async Task AcceptSuggestedMergeAsync(
+        Guid survivorId,
+        IReadOnlyList<Guid> donorIds,
+        MergeFieldSelection selection)
+    {
+        if (_closing) return;
+        await CommitMergeAsync(survivorId, donorIds, selection);
+    }
+
+    private async Task EditSuggestedMergeAsync(
+        Guid survivorId,
+        IReadOnlyList<Guid> donorIds,
+        MergeFieldSelection selection)
+    {
+        if (_closing) return;
+        var survivor = _items.FirstOrDefault(i => i.Id == survivorId);
+        var donors = donorIds.Select(id => _items.FirstOrDefault(i => i.Id == id)).Where(i => i is not null).Cast<VaultItem>().ToList();
+        if (survivor is null || donors.Count == 0) return;
+
         var picker = new ConsolidateFieldWindow(survivor, donors, selection)
         {
             Owner = this,
-            Title = "Automerge suggestion"
+            Title = "Edit suggested merge"
         };
         if (picker.ShowDialog() != true || picker.Selection is null) return;
         await CommitMergeAsync(survivorId, donorIds, picker.Selection);
@@ -173,12 +204,9 @@ public partial class ConsolidateWindow
         IReadOnlyList<Guid> donorIds,
         MergeFieldSelection selection)
     {
-        var choice = AppDialog.Choose(this,
-            "Apply merge so vaults match?\n\nUpdate all: push survivor fields/folder to linked providers, delete same-provider remote duplicates, create missing provider entries.\n\nVault only: Shared merge only (remote duplicates remain; dropped origins are suppressed from Sync).",
-            "Merge into vault", primaryText: "Update all", secondaryText: "Vault only", cancelText: "Cancel");
-        if (choice == AppDialogChoice.Cancel) return;
+        if (!TryResolveMergeLinkedChoice(out var updateLinked))
+            return;
 
-        var updateLinked = choice == AppDialogChoice.Primary;
         SetBusy(true, updateLinked ? "Connecting providers…" : "Merging…");
         StatusText.Text = updateLinked ? "Connecting providers and updating linked vaults…" : "Merging…";
         try
@@ -198,18 +226,8 @@ public partial class ConsolidateWindow
             if (_closing) return;
 
             _changedAny = true;
-            var msg =
-                $"Merged into survivor. Links transferred: {result.LinksTransferred}. Same-provider dropped: {result.LinksDroppedSameProvider}." +
-                $"\nRemote deleted: {result.OriginsDeleted}. Created: {result.OriginsCreated}." +
-                (string.IsNullOrEmpty(result.CanonicalPath) ? "" : $"\nFolder: {result.CanonicalPath}");
-            if (result.Messages.Count > 0) msg += "\n" + string.Join("\n", result.Messages.Take(8));
-            if (result.Push is { } push && (push.Failed > 0 || push.Updated > 0 || push.Messages.Count > 0))
-                msg += $"\nProviders: {push.Updated} updated, {push.Skipped} skipped, {push.Failed} failed.";
-            var warn = result.Push is { Failed: > 0 } ||
-                       result.Messages.Any(m => m.Contains("failed", StringComparison.OrdinalIgnoreCase));
             SetBusy(false);
-            AppDialog.Alert(this, msg, "Consolidate",
-                warn ? AppDialogKind.Warning : AppDialogKind.Info);
+            ShowMergeStatusLog(result, updateLinked);
             await ReloadAsync();
         }
         catch (Exception ex)
@@ -225,6 +243,127 @@ public partial class ConsolidateWindow
             if (!_closing && IsLoaded)
                 SetBusy(false);
         }
+    }
+
+    /// <summary>
+    /// One confirm max (Update all / Vault only + Don't ask again). Skipped when preference set.
+    /// </summary>
+    private bool TryResolveMergeLinkedChoice(out bool updateLinked)
+    {
+        var prefs = _uiPrefs.Load();
+        if (prefs.ConsolidateSkipMergeConfirm)
+        {
+            updateLinked = prefs.ConsolidateMergeUpdateLinked;
+            return true;
+        }
+
+        var remember = false;
+        var choice = PromptMergeConfirm(ref remember);
+        if (choice == AppDialogChoice.Cancel)
+        {
+            updateLinked = false;
+            return false;
+        }
+
+        updateLinked = choice == AppDialogChoice.Primary;
+        if (remember)
+        {
+            prefs.ConsolidateSkipMergeConfirm = true;
+            prefs.ConsolidateMergeUpdateLinked = updateLinked;
+            _uiPrefs.Save(prefs);
+        }
+
+        return true;
+    }
+
+    private AppDialogChoice PromptMergeConfirm(ref bool remember)
+    {
+        var choice = AppDialogChoice.Cancel;
+        var win = new Window
+        {
+            Title = "Merge into vault",
+            Owner = this,
+            Width = 460,
+            SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ShowInTaskbar = false,
+            ResizeMode = ResizeMode.NoResize,
+            Background = (Brush)FindResource("PageBackgroundBrush"),
+            Foreground = (Brush)FindResource("PrimaryTextBrush")
+        };
+        SyncfusionBootstrap.ApplyTo(win);
+
+        var root = new StackPanel { Margin = new Thickness(16) };
+        root.Children.Add(new TextBlock
+        {
+            Text = "Apply merge so vaults match?\n\nUpdate all: push survivor fields/folder to linked providers, delete same-provider remote duplicates, create missing provider entries.\n\nVault only: Shared merge only (remote duplicates remain; dropped origins are suppressed from Sync).",
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 12)
+        });
+        var dontAsk = new CheckBox
+        {
+            Content = "Don't ask again",
+            Margin = new Thickness(0, 0, 0, 14),
+            ToolTip = "Remember Update all vs Vault only for future Accept/merge in Consolidate"
+        };
+        root.Children.Add(dontAsk);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var cancelBtn = new Button
+        {
+            Content = "Cancel",
+            Style = (Style)FindResource("SecondaryButton"),
+            Margin = new Thickness(0, 0, 8, 0),
+            IsCancel = true,
+            Padding = new Thickness(12, 4, 12, 4)
+        };
+        var vaultBtn = new Button
+        {
+            Content = "Vault only",
+            Style = (Style)FindResource("SecondaryButton"),
+            Margin = new Thickness(0, 0, 8, 0),
+            Padding = new Thickness(12, 4, 12, 4)
+        };
+        var updateBtn = new Button
+        {
+            Content = "Update all",
+            Style = (Style)FindResource("PrimaryButton"),
+            IsDefault = true,
+            Padding = new Thickness(12, 4, 12, 4)
+        };
+        cancelBtn.Click += (_, _) => { choice = AppDialogChoice.Cancel; win.Close(); };
+        vaultBtn.Click += (_, _) => { choice = AppDialogChoice.Secondary; win.Close(); };
+        updateBtn.Click += (_, _) => { choice = AppDialogChoice.Primary; win.Close(); };
+        buttons.Children.Add(cancelBtn);
+        buttons.Children.Add(vaultBtn);
+        buttons.Children.Add(updateBtn);
+        root.Children.Add(buttons);
+        win.Content = root;
+        win.ShowDialog();
+        remember = dontAsk.IsChecked == true && choice != AppDialogChoice.Cancel;
+        return choice;
+    }
+
+    private void ShowMergeStatusLog(VaultMergeResult result, bool updateLinked)
+    {
+        if (_closing || !IsLoaded) return;
+
+        var lines = new List<string>
+        {
+            updateLinked
+                ? $"Merged · Update all · links+{result.LinksTransferred} drop{result.LinksDroppedSameProvider}"
+                : $"Merged · Vault only · links+{result.LinksTransferred} drop{result.LinksDroppedSameProvider}",
+            $"Remote deleted {result.OriginsDeleted} · created {result.OriginsCreated}"
+        };
+        if (!string.IsNullOrEmpty(result.CanonicalPath))
+            lines.Add($"Folder: {result.CanonicalPath}");
+        if (result.Push is { } push)
+            lines.Add($"Providers: {push.Updated} updated, {push.Skipped} skipped, {push.Failed} failed");
+        foreach (var m in result.Messages.Take(2))
+            lines.Add(m);
+
+        StatusText.Text = string.Join("\n", lines.Take(5));
+        StatusText.ToolTip = string.Join("\n", lines);
     }
 
     private void Close_Click(object sender, RoutedEventArgs e)
