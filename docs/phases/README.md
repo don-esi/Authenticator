@@ -29,7 +29,7 @@ Phase **D (Passwords)** was removed historically — vault work is **Phase G**, 
 | **[E](E.md)** | Desktop convenience | Done | Tray, global hotkey, **dock-to-edge** red half-circle handle + flyout |
 | **[F](F.md)** | Ship | Done | Inno Setup, SQL Express bootstrap, versioning, first-run unlock/import |
 | **[G](G.md)** | Shared Vault | Done (initial) | Shared SQL SoR, providers, Diff/consolidate, autofill stack, Host/Join |
-| **[H](H.md)** | Hardening | Not started | Bridge auth, SkipUnlock gate, default auto-lock, Join/SQL/firewall trust, unlock hygiene |
+| **[H](H.md)** | Hardening | In progress (H1, H2 done) | Bridge auth, SkipUnlock gate, default auto-lock, Join/SQL/firewall trust, unlock hygiene |
 
 Detail, slices, and exit criteria live in each phase file. Prefer **one chat (or PR) per slice**. For H, paste a **single-slice** starter from `H.md` (H1 first).
 

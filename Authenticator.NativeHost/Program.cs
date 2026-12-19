@@ -1,6 +1,7 @@
 ﻿using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Authenticator.NativeHost;
 
@@ -14,6 +15,14 @@ internal static class Program
     private const int BridgePort = 38456;
     private static readonly Encoding Utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
     private static readonly string LogPath = Path.Combine(Path.GetTempPath(), "Authenticator.NativeHost.log");
+
+    // Per-unlock bridge token written by the WPF app (current-user-only ACL). Must match BridgeSessionToken.
+    private const string TokenFileName = "bridge-session.token";
+    private const string TokenJsonProperty = "bridgeToken";
+    private static readonly string TokenPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Authenticator",
+        TokenFileName);
 
     private static int Main()
     {
@@ -75,6 +84,21 @@ internal static class Program
     {
         try
         {
+            // Read fresh each request: the token rotates on every unlock and the file is deleted on lock.
+            var token = ReadBridgeToken();
+            if (token is null)
+                return Fail("unavailable", "Authenticator is not unlocked. Unlock the app, then retry.");
+
+            string authedJson;
+            try
+            {
+                authedJson = AttachToken(requestJson, token);
+            }
+            catch (JsonException)
+            {
+                return Fail("error", "Extension sent non-JSON.");
+            }
+
             using var client = new TcpClient();
             var connectTask = client.ConnectAsync(BridgeHost, BridgePort);
             if (!connectTask.Wait(3000))
@@ -90,7 +114,7 @@ internal static class Program
             using var reader = new StreamReader(stream, Utf8, detectEncodingFromByteOrderMarks: false, bufferSize: 4096, leaveOpen: true);
             using var writer = new StreamWriter(stream, Utf8, bufferSize: 4096, leaveOpen: true) { AutoFlush = true };
 
-            writer.WriteLine(requestJson);
+            writer.WriteLine(authedJson);
             stream.ReadTimeout = 5000;
             var line = reader.ReadLine();
             if (string.IsNullOrWhiteSpace(line))
@@ -119,6 +143,33 @@ internal static class Program
         {
             return Fail("error", ex.Message);
         }
+    }
+
+    private static string? ReadBridgeToken()
+    {
+        try
+        {
+            using var fs = new FileStream(TokenPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(fs, Encoding.ASCII);
+            var token = reader.ReadToEnd().Trim();
+            return token.Length == 0 ? null : token;
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+        catch (Exception ex)
+        {
+            Log($"token read failed: {ex.GetType().Name}");
+            return null;
+        }
+    }
+
+    /// <summary>Adds the bridge token to the request object (one compact JSON line). Never logged.</summary>
+    private static string AttachToken(string requestJson, string token)
+    {
+        if (JsonNode.Parse(requestJson) is not JsonObject obj)
+            throw new JsonException("Request must be a JSON object.");
+        obj[TokenJsonProperty] = token;
+        return obj.ToJsonString();
     }
 
     private static string Fail(string reason, string message) =>

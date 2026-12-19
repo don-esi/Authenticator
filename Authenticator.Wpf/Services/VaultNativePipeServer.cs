@@ -1,12 +1,15 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json.Serialization;
+using Authenticator.Data;
 
 namespace Authenticator.Services;
 
 /// <summary>
 /// Local bridge for the browser native-messaging host while the vault is unlocked.
 /// Listens on 127.0.0.1 only (TCP). Named pipes were unreachable from Chrome-launched hosts.
+/// Every request must carry the per-unlock <see cref="BridgeSessionToken"/> (written to a current-user-only
+/// file that NativeHost reads); otherwise the reply is <c>unauthorized</c> and no vault data is read.
 /// </summary>
 public sealed class VaultNativePipeServer : IDisposable
 {
@@ -28,6 +31,12 @@ public sealed class VaultNativePipeServer : IDisposable
     private TcpListener? _listener;
     private Task? _listenTask;
     private int _generation;
+    private volatile BridgeSession? _session;
+
+    private sealed record BridgeSession(string Token, int Generation);
+
+    /// <summary>%LocalAppData%\Authenticator\bridge-session.token</summary>
+    public static string TokenFilePath => Path.Combine(ConnectionConfig.AppDataFolder, BridgeSessionToken.FileName);
 
     /// <summary>Raised when the extension reports the active tab host (for Relevant filter).</summary>
     public event EventHandler<string?>? TabHostChanged;
@@ -57,6 +66,19 @@ public sealed class VaultNativePipeServer : IDisposable
             return;
         }
 
+        try
+        {
+            var token = BridgeSessionToken.Generate();
+            BridgeSessionToken.Write(TokenFilePath, token);
+            _session = new BridgeSession(token, gen);
+        }
+        catch (Exception ex)
+        {
+            LoggingConfiguration.LogException(ex, "Failed to write native bridge session token; bridge not started.", nameof(VaultNativePipeServer));
+            Stop();
+            return;
+        }
+
         _listenTask = Task.Run(() => ListenLoopAsync(gen, ct));
         LoggingConfiguration.LogInfo(
             $"Vault native bridge listening on 127.0.0.1:{TcpPort}.",
@@ -65,6 +87,12 @@ public sealed class VaultNativePipeServer : IDisposable
 
     public void Stop()
     {
+        // Invalidate the token first so in-flight requests fail closed, then tear down the listener.
+        var hadSession = _session is not null;
+        _session = null;
+        if (hadSession || File.Exists(TokenFilePath))
+            BridgeSessionToken.TryDelete(TokenFilePath);
+
         try { _cts?.Cancel(); } catch { /* ignore */ }
         try { _listener?.Stop(); } catch { /* ignore */ }
         _listener = null;
@@ -155,7 +183,17 @@ public sealed class VaultNativePipeServer : IDisposable
         {
             using var doc = JsonDocument.Parse(line);
             var root = doc.RootElement;
-            var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
+            var type = root.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+
+            // Auth before anything else: no unlock state, tab tracking, or vault read without the session token.
+            var session = _session;
+            if (session is null || session.Generation != _generation)
+                return LockedJson;
+            var presented = root.TryGetProperty(BridgeSessionToken.JsonProperty, out var tok) && tok.ValueKind == JsonValueKind.String
+                ? tok.GetString()
+                : null;
+            if (!BridgeSessionToken.Matches(session.Token, presented))
+                return UnauthorizedJson;
 
             return type switch
             {
@@ -167,16 +205,26 @@ public sealed class VaultNativePipeServer : IDisposable
                     bridge = $"127.0.0.1:{TcpPort}"
                 }, JsonOptions),
                 "tabChanged" => HandleTabChanged(root),
-                "getCredentials" => await HandleGetCredentialsAsync(root, ct).ConfigureAwait(false),
+                "getCredentials" => await HandleGetCredentialsAsync(root, session, ct).ConfigureAwait(false),
                 _ => JsonSerializer.Serialize(new { ok = false, reason = "unknown_type" }, JsonOptions)
             };
         }
         catch (Exception ex)
         {
             LoggingConfiguration.LogException(ex, "Native bridge dispatch failed.", nameof(VaultNativePipeServer));
-            return JsonSerializer.Serialize(new { ok = false, reason = "error", message = ex.Message }, JsonOptions);
+            return JsonSerializer.Serialize(new { ok = false, reason = "error", message = "Desktop bridge request failed." }, JsonOptions);
         }
     }
+
+    private static readonly string LockedJson =
+        JsonSerializer.Serialize(new { ok = false, reason = "locked" }, JsonOptions);
+
+    private static readonly string UnauthorizedJson =
+        JsonSerializer.Serialize(new { ok = false, reason = "unauthorized" }, JsonOptions);
+
+    /// <summary>True while <paramref name="session"/> is still the live unlock session (not stopped / rotated).</summary>
+    private bool IsCurrent(BridgeSession session) =>
+        ReferenceEquals(_session, session) && session.Generation == _generation && VaultKeyService.Instance.IsUnlocked;
 
     private string HandleTabChanged(JsonElement root)
     {
@@ -187,10 +235,10 @@ public sealed class VaultNativePipeServer : IDisposable
         return JsonSerializer.Serialize(new { ok = true }, JsonOptions);
     }
 
-    private async Task<string> HandleGetCredentialsAsync(JsonElement root, CancellationToken ct)
+    private async Task<string> HandleGetCredentialsAsync(JsonElement root, BridgeSession session, CancellationToken ct)
     {
-        if (!VaultKeyService.Instance.IsUnlocked)
-            return JsonSerializer.Serialize(new { ok = false, reason = "locked" }, JsonOptions);
+        if (!IsCurrent(session))
+            return LockedJson;
 
         var origin = root.TryGetProperty("origin", out var o) ? o.GetString() : null;
         var url = root.TryGetProperty("url", out var u) ? u.GetString() : null;
@@ -233,7 +281,7 @@ public sealed class VaultNativePipeServer : IDisposable
             var picked = exact.FirstOrDefault(s => s.Item.Id == pickId);
             if (picked.Item is null)
                 return JsonSerializer.Serialize(new { ok = false, reason = "no_match" }, JsonOptions);
-            return await RevealCredentialAsync(vault, picked.Item, picked.Score, ct).ConfigureAwait(false);
+            return await RevealCredentialAsync(vault, picked.Item, picked.Score, session, ct).ConfigureAwait(false);
         }
 
         if (exact.Count > 1)
@@ -252,15 +300,21 @@ public sealed class VaultNativePipeServer : IDisposable
             }, JsonOptions);
         }
 
-        return await RevealCredentialAsync(vault, exact[0].Item, exact[0].Score, ct).ConfigureAwait(false);
+        return await RevealCredentialAsync(vault, exact[0].Item, exact[0].Score, session, ct).ConfigureAwait(false);
     }
 
-    private static async Task<string> RevealCredentialAsync(
-        VaultItemService vault, VaultItem chosen, int score, CancellationToken ct)
+    private async Task<string> RevealCredentialAsync(
+        VaultItemService vault, VaultItem chosen, int score, BridgeSession session, CancellationToken ct)
     {
+        // Lock may have landed while matching ran; never decrypt for a stale session.
+        if (!IsCurrent(session))
+            return LockedJson;
+
         var full = await vault.GetByIdAsync(chosen.Id, revealSecrets: true, revealPassword: true, ct).ConfigureAwait(false);
         if (full is null)
             return JsonSerializer.Serialize(new { ok = false, reason = "no_match" }, JsonOptions);
+        if (!IsCurrent(session))
+            return LockedJson;
 
         try { await vault.TouchLastUsedAsync(full.Id, ct).ConfigureAwait(false); }
         catch (Exception ex)

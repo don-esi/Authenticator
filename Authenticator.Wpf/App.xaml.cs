@@ -120,6 +120,8 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // Drop the bridge session token file so it does not outlive the process.
+        VaultNativePipeServer.Instance.Stop();
         _hotkey?.Dispose();
         _tray?.Dispose();
         LoggingConfiguration.LogInfo("WPF application exit.", nameof(App));

@@ -1,6 +1,6 @@
 # Phase H — Hardening
 
-**Status:** In progress (H2 done)  
+**Status:** In progress (H1, H2 done)  
 **Depends on:** Phase G (Shared Vault)  
 **Next phase:** — (or polish / naming; no I yet)
 
@@ -16,7 +16,7 @@ Order: **H1 → H2 → H3**, then **H4 → H5 → H6** (LAN), then **H7 → H8**
 
 | ID | Outcome | Status |
 |----|---------|--------|
-| **H1** | Authenticate the vault↔NativeHost bridge so local processes cannot pull plaintext credentials without proof | Not started |
+| **H1** | Authenticate the vault↔NativeHost bridge so local processes cannot pull plaintext credentials without proof | Done |
 | **H2** | Gate or remove production SkipUnlock / `TryUnlockForDebug`; debug-only or strongly protected | Done |
 | **H3** | Sensible **default auto-lock** when unlock methods exist; bridge stops on lock | Not started |
 | **H4** | Join/discovery hardening: full VDEK fingerprint confirm; warn on prefix-only / spoofable ads | Not started |
@@ -57,6 +57,7 @@ Full review narrative lived in the Security Review chat; do not re-litigate VDEK
 - Extension must not embed a long-lived secret in source; token comes from NativeHost↔app handshake after unlock.
 - On lock: stop listener, invalidate token.
 - Optional later: per-fill user gesture — out of scope unless H1 alone is insufficient.
+- **Done:** TCP loopback kept. `VaultNativePipeServer.Start()` writes a fresh random token to `%LocalAppData%\Authenticator\bridge-session.token` (protected DACL, current user only); `Stop()` (lock / app exit) clears it, deletes the file, stops the listener. Every request (ping, tabChanged, getCredentials) without a matching `bridgeToken` gets `{ok:false, reason:"unauthorized"}` before any vault read (constant-time compare). Reveal re-checks the session so a mid-request lock returns `locked`. NativeHost reads the file per request and attaches the token in `ForwardToVault`; no token file → `unavailable`. Helper: `Services/BridgeSessionToken.cs` (tests in `Authenticator.Tests`).
 
 ### H2 — SkipUnlock
 - **Done:** `#if DEBUG` at call sites + `TryUnlockForDebug` no-op in Release; Settings toggle panel collapsed outside DEBUG.
@@ -85,7 +86,7 @@ Full review narrative lived in the Security Review chat; do not re-litigate VDEK
 
 ## Exit criteria
 
-- [ ] Local process without the session token cannot obtain passwords via the bridge while unlocked (H1)
+- [x] Local process without the session token cannot obtain passwords via the bridge while unlocked (H1)
 - [x] Release builds cannot SkipUnlock / debug-auto-unwrap via AppData JSON alone (H2)
 - [ ] New installs with unlock configured get a non-zero auto-lock default; bridge dies on lock (H3)
 - [ ] Join path confirms real VDEK fingerprint (or recovery enroll), not advertiser prefix alone (H4)
@@ -104,6 +105,7 @@ Full review narrative lived in the Security Review chat; do not re-litigate VDEK
 
 ## Follow-ups
 
+- **H1 (done):** Bridge token is same-user only by design (a process running as the user can still read the file — that is the OS boundary; per-fill gesture remains the optional next step). An open port still implies "unlocked" since the listener only runs while unlocked.
 - **H2 (done):** Skip unlock gated with `#if DEBUG` (`Views/Shell/MainWindow`, `Views/Settings/SettingsView`, `TryUnlockForDebug`).
 - **Tests:** `Authenticator.Tests` covers crypto effectiveness / performance budgets (ad-hoc; not an H slice).
 
