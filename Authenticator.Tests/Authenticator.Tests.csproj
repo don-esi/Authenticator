@@ -34,6 +34,7 @@
   <ItemGroup>
     <Compile Include="..\Authenticator.Wpf\Services\VaultDomain.cs" Link="Linked\VaultDomain.cs" />
     <Compile Include="..\Authenticator.Wpf\Services\PasswordGeneratorService.cs" Link="Linked\PasswordGeneratorService.cs" />
+    <Compile Include="..\Authenticator.Wpf\Services\BridgeSessionToken.cs" Link="Linked\BridgeSessionToken.cs" />
   </ItemGroup>
 
   <ItemGroup>
