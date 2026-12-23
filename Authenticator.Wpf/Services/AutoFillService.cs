@@ -1,5 +1,3 @@
-using System.Windows.Automation;
-
 namespace Authenticator.Services;
 
 /// <summary>
@@ -260,7 +258,7 @@ public sealed class AutoFillService
         if (page is not null)
             clicked = TryClickButton(page, SubmitButtonNames);
         if (!clicked && root is not null)
-            clicked = TryClickButton(root, SubmitButtonNames);
+            TryClickButton(root, SubmitButtonNames);
 
         if (passField is not null)
         {
@@ -411,10 +409,7 @@ public sealed class AutoFillService
 
             // Chromium omnibox is typically a wide edit in the top chrome strip.
             var rect = edit.Current.BoundingRectangle;
-            if (!rect.IsEmpty && rect.Top < 90 && rect.Width > 280 && rect.Height is > 18 and < 48)
-                return true;
-
-            return false;
+            return !rect.IsEmpty && rect.Top < 90 && rect.Width > 280 && rect.Height is > 18 and < 48;
         }
         catch (ElementNotAvailableException)
         {
@@ -540,10 +535,7 @@ public sealed class AutoFillService
                 }
             }
 
-            if (best is null || bestScore < 0)
-                return false;
-
-            return ClickElement(best);
+            return best is null || bestScore < 0 ? false : ClickElement(best);
         }
         catch (ElementNotAvailableException)
         {
@@ -561,7 +553,7 @@ public sealed class AutoFillService
                 var rect = el.Current.BoundingRectangle;
                 if (rect.IsEmpty)
                     return false;
-                pt = new System.Windows.Point(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2);
+                pt = new System.Windows.Point(rect.Left + (rect.Width / 2), rect.Top + (rect.Height / 2));
             }
 
             var x = (int)Math.Round(pt.X);

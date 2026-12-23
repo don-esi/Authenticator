@@ -38,7 +38,7 @@ public sealed class ReconcileHistoryService
         public string? Notes { get; set; }
         public string? TotpSecret { get; set; }
         public bool IsFavorite { get; set; }
-        public List<LinkSnapshot> Links { get; set; } = new();
+        public List<LinkSnapshot> Links { get; set; } = [];
         /// <summary>Donors soft-deleted by a consolidate merge — restored on undo.</summary>
         public List<VaultSnapshot>? MergedDonors { get; set; }
     }
@@ -64,7 +64,9 @@ public sealed class ReconcileHistoryService
             Notes = item.Notes,
             TotpSecret = item.TotpSecret,
             IsFavorite = item.IsFavorite,
-            Links = (item.ExternalLinks ?? Array.Empty<ExternalLink>())
+            Links =
+            [
+                .. (item.ExternalLinks ?? Array.Empty<ExternalLink>())
                 .Where(l => !string.IsNullOrWhiteSpace(l.Provider))
                 .Select(l => new LinkSnapshot
                 {
@@ -73,7 +75,7 @@ public sealed class ReconcileHistoryService
                     IsMismatch = l.IsMismatch,
                     ContentHash = l.ContentHash
                 })
-                .ToList()
+            ]
         };
     }
 
@@ -308,13 +310,16 @@ public sealed class ReconcileHistoryService
             Notes = SealValue(snapshot.Notes),
             TotpSecret = SealValue(snapshot.TotpSecret),
             IsFavorite = snapshot.IsFavorite,
-            Links = snapshot.Links.Select(l => new LinkSnapshot
-            {
-                Provider = l.Provider,
-                ExternalId = l.ExternalId,
-                IsMismatch = l.IsMismatch,
-                ContentHash = l.ContentHash
-            }).ToList(),
+            Links =
+            [
+                .. snapshot.Links.Select(l => new LinkSnapshot
+                {
+                    Provider = l.Provider,
+                    ExternalId = l.ExternalId,
+                    IsMismatch = l.IsMismatch,
+                    ContentHash = l.ContentHash
+                })
+            ],
             MergedDonors = snapshot.MergedDonors?.Select(CloneSnapshotSealed).ToList()
         };
 

@@ -9,7 +9,7 @@ public partial class FolderWindow : Window
     private readonly DatabaseService _database = new();
     private readonly Folder? _existing;
     private readonly List<FolderAccountPickRow> _allRows = [];
-    private readonly ObservableCollection<FolderAccountPickRow> _visibleRows = new();
+    private readonly ObservableCollection<FolderAccountPickRow> _visibleRows = [];
     private string _color = AccountEdits.FolderColors[0];
     private bool _busy;
     private bool _sortAscending = true;

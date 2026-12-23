@@ -410,11 +410,13 @@ public partial class AddAccountWindow : Window
             return false;
         }
 
-        backupLines = BackupCodesBox.Text
-            .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => line.Trim())
-            .Where(line => line.Length > 0)
-            .ToList();
+        backupLines =
+        [
+            .. BackupCodesBox.Text
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.Trim())
+                .Where(line => line.Length > 0)
+        ];
         if (backupLines.Any(line => line.Length > 50))
         {
             error = "Each backup code must be 50 characters or fewer.";

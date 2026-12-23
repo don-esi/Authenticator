@@ -176,7 +176,7 @@ public sealed class VaultItemService
         if (ConnectionConfig.IsOfflineMode)
         {
             var offlineItems = await _offline.GetItemsAsync(favoritesOnly: false, includeDeleted: false, ct);
-            rows = offlineItems.Select(i => (i.Id, i.Password)).ToList();
+            rows = [.. offlineItems.Select(i => (i.Id, i.Password))];
         }
         else
         {
@@ -421,7 +421,7 @@ public sealed class VaultItemService
         {
             if (_folderCache is not null &&
                 string.Equals(_folderCacheKey, cacheKey, StringComparison.Ordinal))
-                return _folderCache.ToList();
+                return [.. _folderCache];
         }
 
         List<VaultFolder> folders;
@@ -439,7 +439,7 @@ public sealed class VaultItemService
             _folderCacheKey = cacheKey;
         }
 
-        return folders.ToList();
+        return [.. folders];
     }
 
     public async Task<VaultFolder> SaveFolderAsync(VaultFolder folder, CancellationToken ct = default)

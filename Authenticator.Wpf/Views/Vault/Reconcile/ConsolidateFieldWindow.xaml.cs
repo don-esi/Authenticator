@@ -5,10 +5,11 @@ public partial class ConsolidateFieldWindow : Window
     private static readonly string[] FieldKeys =
         ["Title", "Username", "Password", "URL", "Notes", "Favorite", "TOTP", "Folder"];
 
-    private static readonly HashSet<string> MultiMergeFields = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> MultiMergeFields =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "Notes", "URL", "Title"
-    };
+    ];
 
     private static readonly Brush MatchGreenFill = Freeze(new SolidColorBrush(Color.FromArgb(0x28, 0x22, 0xC5, 0x5E)));
     private static readonly Brush MatchGreenBorder = Freeze(new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E)));
@@ -40,8 +41,11 @@ public partial class ConsolidateFieldWindow : Window
         InitializeComponent();
         SyncfusionBootstrap.ApplyTo(this);
         _survivor = survivor;
-        _columns = new List<VaultItem> { survivor };
-        _columns.AddRange(donors);
+        _columns =
+        [
+            survivor,
+            .. donors
+        ];
         foreach (var field in FieldKeys)
             _fieldSource[field] = survivor.Id;
         if (initialSelection is not null)
@@ -65,7 +69,7 @@ public partial class ConsolidateFieldWindow : Window
 
             if (initial.TryGetMulti(field, out var multi) && multi.Count > 1)
             {
-                _multiSource[field] = multi.ToHashSet();
+                _multiSource[field] = [.. multi];
                 _fieldSource.Remove(field);
                 _overrides.Remove(field);
                 continue;
@@ -235,7 +239,7 @@ public partial class ConsolidateFieldWindow : Window
         {
             if (!_multiSource.TryGetValue(field, out var set))
             {
-                set = new HashSet<Guid>();
+                set = [];
                 if (_fieldSource.TryGetValue(field, out var existing))
                     set.Add(existing);
                 _multiSource[field] = set;

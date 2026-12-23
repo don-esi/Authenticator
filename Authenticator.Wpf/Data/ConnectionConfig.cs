@@ -92,7 +92,7 @@ public static class ConnectionConfig
     }
 
     public static IReadOnlyList<ConnectionProfile> Profiles =>
-        LoadFile().Profiles ?? new List<ConnectionProfile>();
+        LoadFile().Profiles ?? [];
 
     public static int DiscoveryUdpPort
     {
@@ -132,11 +132,11 @@ public static class ConnectionConfig
         {
             ActiveProfile = LocalProfileName,
             Role = ConnectionRole.Local,
-            Profiles = new List<ConnectionProfile>
-            {
+            Profiles =
+            [
                 new() { Name = LocalProfileName, Server = server.Trim(), Database = database.Trim() },
                 new() { Name = SharedProfileName, Server = server.Trim(), Database = database.Trim() }
-            },
+            ],
             Server = server.Trim(),
             Database = database.Trim(),
             Discovery = new ConnectionDiscoverySettings()
@@ -194,7 +194,7 @@ public static class ConnectionConfig
     {
         ArgumentNullException.ThrowIfNull(profile);
         var file = LoadFile();
-        file.Profiles ??= new List<ConnectionProfile>();
+        file.Profiles ??= [];
         var existing = file.Profiles.FirstOrDefault(p =>
             string.Equals(p.Name, profile.Name, StringComparison.OrdinalIgnoreCase));
         if (existing is null)
@@ -255,11 +255,11 @@ public static class ConnectionConfig
         {
             var server = string.IsNullOrWhiteSpace(file.Server) ? DefaultServer : file.Server.Trim();
             var database = string.IsNullOrWhiteSpace(file.Database) ? DefaultDatabase : file.Database.Trim();
-            file.Profiles = new List<ConnectionProfile>
-            {
+            file.Profiles =
+            [
                 new() { Name = LocalProfileName, Server = DefaultServer, Database = DefaultDatabase },
                 new() { Name = SharedProfileName, Server = server, Database = database }
-            };
+            ];
             file.ActiveProfile ??= string.Equals(server, DefaultServer, StringComparison.OrdinalIgnoreCase)
                 ? LocalProfileName
                 : SharedProfileName;
@@ -283,11 +283,11 @@ public static class ConnectionConfig
         Role = ConnectionRole.Local,
         Server = DefaultServer,
         Database = DefaultDatabase,
-        Profiles = new List<ConnectionProfile>
-        {
+        Profiles =
+        [
             new() { Name = LocalProfileName, Server = DefaultServer, Database = DefaultDatabase },
             new() { Name = SharedProfileName, Server = DefaultServer, Database = DefaultDatabase }
-        },
+        ],
         Discovery = new ConnectionDiscoverySettings()
     };
 

@@ -33,7 +33,7 @@ public partial class ProviderMfaWindow : Window
     {
         _yubiKey = yubiKey;
         _otpMode = otpMode;
-        _otherMethods = otherMethods ?? Array.Empty<MfaMethod>();
+        _otherMethods = otherMethods ?? [];
         InitializeComponent();
 
         MfaStatus.Text = attempt > 0 ? $"{prompt} (attempt {attempt + 1})" : prompt;

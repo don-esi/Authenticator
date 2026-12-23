@@ -117,8 +117,11 @@ public static class VaultConsolidateHints
         VaultItem survivor,
         IReadOnlyList<VaultItem> donors)
     {
-        var all = new List<VaultItem> { survivor };
-        all.AddRange(donors);
+        List<VaultItem> all =
+        [
+            survivor,
+            .. donors
+        ];
         var selection = new MergeFieldSelection();
         var softTitle = !HasHardMergeConflicts(survivor, donors);
 
@@ -323,8 +326,11 @@ public static class VaultConsolidateHints
         _ = bool.TryParse(Pick("Favorite"), out var favorite);
 
         // Combined trail: survivor origin first, then all unique providers from the merge set.
-        var trailItems = new List<VaultItem> { survivor };
-        trailItems.AddRange(donors);
+        List<VaultItem> trailItems =
+        [
+            survivor,
+            .. donors
+        ];
         var providers = FormatMergedProviderTrail(trailItems, survivor);
 
         return new MergePreviewFields

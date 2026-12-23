@@ -37,17 +37,19 @@ public sealed partial class VaultImportService
 
         var survivorLinksBefore = await GetLinksForItemAsync(survivorId, ct);
         var fieldsBefore = ReconcileHistoryService.CaptureSnapshot(survivor);
-        fieldsBefore.Links = survivorLinksBefore
-            .Where(l => !string.IsNullOrWhiteSpace(l.Provider))
-            .Select(l => new ReconcileHistoryService.LinkSnapshot
-            {
-                Provider = l.Provider,
-                ExternalId = l.ExternalId ?? "",
-                IsMismatch = l.IsMismatch,
-                ContentHash = l.ContentHash
-            })
-            .ToList();
-        fieldsBefore.MergedDonors = donorItems.Select(ReconcileHistoryService.CaptureSnapshot).ToList();
+        fieldsBefore.Links =
+        [
+            .. survivorLinksBefore
+                .Where(l => !string.IsNullOrWhiteSpace(l.Provider))
+                .Select(l => new ReconcileHistoryService.LinkSnapshot
+                {
+                    Provider = l.Provider,
+                    ExternalId = l.ExternalId ?? "",
+                    IsMismatch = l.IsMismatch,
+                    ContentHash = l.ContentHash
+                })
+        ];
+        fieldsBefore.MergedDonors = [.. donorItems.Select(ReconcileHistoryService.CaptureSnapshot)];
 
         ApplyMergeFields(survivor, byId, selection);
         var canonicalPath = await ApplyMergeFolderAsync(survivor, byId, selection, ct);

@@ -15,17 +15,19 @@ internal static class VaultSecureNotePayload
         PropertyNamingPolicy = null
     };
 
-    private static readonly HashSet<string> MetaKeys = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> MetaKeys =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "NoteType",
         "Language"
-    };
+    ];
 
-    private static readonly HashSet<string> SecretFieldNames = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> SecretFieldNames =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "Password", "Passphrase", "Pin", "PIN", "Security Code", "CVV",
         "Account Number", "Routing Number", "Private Key", "License Key"
-    };
+    ];
 
     public static bool IsSentinelUrl(string? url) =>
         string.Equals((url ?? "").Trim(), SentinelUrl, StringComparison.OrdinalIgnoreCase);

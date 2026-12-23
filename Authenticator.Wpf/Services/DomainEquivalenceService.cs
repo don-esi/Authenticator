@@ -50,7 +50,7 @@ public sealed class DomainEquivalenceService
                 var hosts = ParseDomainsJson(g.DomainsJson);
                 if (hosts.Count == 0)
                     continue;
-                sets.Add(new HashSet<string>(hosts, StringComparer.OrdinalIgnoreCase));
+                sets.Add([with(StringComparer.OrdinalIgnoreCase), .. hosts]);
             }
 
             _cached = new DomainEquivalenceSnapshot(sets);
@@ -202,13 +202,13 @@ public sealed class DomainEquivalenceService
     public static IReadOnlyList<string> ParseDomainsJson(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
-            return Array.Empty<string>();
+            return [];
 
         try
         {
             if (LooksLikeJsonArray(json))
             {
-                var arr = JsonSerializer.Deserialize<string[]>(json, JsonOptions) ?? Array.Empty<string>();
+                var arr = JsonSerializer.Deserialize<string[]>(json, JsonOptions) ?? [];
                 return VaultDomain.NormalizeDomainList(arr);
             }
         }

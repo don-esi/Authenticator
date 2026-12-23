@@ -36,7 +36,7 @@ public class QrCodeService
                 Options = new ZXing.Common.DecodingOptions
                 {
                     TryHarder = true,
-                    PossibleFormats = new[] { BarcodeFormat.QR_CODE }
+                    PossibleFormats = [BarcodeFormat.QR_CODE]
                 }
             };
 

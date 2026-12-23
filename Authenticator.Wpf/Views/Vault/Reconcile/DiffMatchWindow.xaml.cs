@@ -1016,13 +1016,15 @@ public partial class DiffMatchWindow
 
             if (pushResult is { } pr && (pr.Failed > 0 || pr.Skipped > 0 || pr.Messages.Count > 0))
             {
-                var lines = new List<string>
-                {
+                List<string> lines =
+                [
+
                     push
                         ? $"Vault updated. Providers: {pr.Updated} updated, {pr.Skipped} skipped, {pr.Failed} failed."
-                        : "Vault updated."
-                };
-                lines.AddRange(pr.Messages.Take(8));
+                        : "Vault updated.",
+
+                    .. pr.Messages.Take(8)
+                ];
                 AppDialog.Alert(
                     this,
                     string.Join("\n", lines),

@@ -29,34 +29,39 @@ public partial class BackupView : UserControl
         try
         {
             var accounts = await _database.GetAllAccountsAsync();
-            _accounts = accounts
-                .Select(account =>
-                {
-                    var codes = account.BackupCodes.Where(code => !code.IsDeleted).ToList();
-                    return new BackupAccountRow
+            _accounts =
+            [
+                .. accounts
+                    .Select(account =>
                     {
-                        Id = account.Id,
-                        ServiceName = account.ServiceName,
-                        Username = account.Username,
-                        Initial = AccountEdits.Initial(account.ServiceName),
-                        InitialBrush = AccountEdits.InitialBrush(account.ServiceName),
-                        Available = codes.Count(code => !code.IsUsed),
-                        Codes = codes.Select(code =>
+                        var codes = account.BackupCodes.Where(code => !code.IsDeleted).ToList();
+                        return new BackupAccountRow
                         {
-                            var row = new BackupCodeRow
-                            {
-                                Id = code.Id,
-                                RawCode = code.Code,
-                                IsUsed = code.IsUsed
-                            };
-                            row.ApplyMask(_codesMasked);
-                            return row;
-                        }).ToList()
-                    };
-                })
-                .Where(row => row.Codes.Count > 0)
-                .OrderBy(row => row.ServiceName, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+                            Id = account.Id,
+                            ServiceName = account.ServiceName,
+                            Username = account.Username,
+                            Initial = AccountEdits.Initial(account.ServiceName),
+                            InitialBrush = AccountEdits.InitialBrush(account.ServiceName),
+                            Available = codes.Count(code => !code.IsUsed),
+                            Codes =
+                            [
+                                .. codes.Select(code =>
+                                {
+                                    var row = new BackupCodeRow
+                                    {
+                                        Id = code.Id,
+                                        RawCode = code.Code,
+                                        IsUsed = code.IsUsed
+                                    };
+                                    row.ApplyMask(_codesMasked);
+                                    return row;
+                                })
+                            ]
+                        };
+                    })
+                    .Where(row => row.Codes.Count > 0)
+                    .OrderBy(row => row.ServiceName, StringComparer.OrdinalIgnoreCase)
+            ];
 
             ShowList();
         }

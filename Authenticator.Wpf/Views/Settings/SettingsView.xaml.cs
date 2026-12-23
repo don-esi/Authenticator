@@ -59,7 +59,7 @@ public partial class SettingsView : UserControl
     private readonly DebugPreferences _debugPrefs = new();
     private readonly VaultItemService _vaultItems = new();
     private readonly DomainEquivalenceService _domainGroups = new();
-    private List<DomainGroupRow> _domainGroupRows = new();
+    private List<DomainGroupRow> _domainGroupRows = [];
     private bool _loading = true;
     private bool _busy;
     private bool _helloAvailable;
@@ -68,11 +68,16 @@ public partial class SettingsView : UserControl
     private string _dockPosition = "None";
 
     public event EventHandler<int>? AutoLockChanged;
+
     public event EventHandler? UnlockMethodsChanged;
+
     public event EventHandler? DataChanged;
+
     /// <summary>Developer vault purge completed — vault UI should clear items and Conflicts.</summary>
     public event EventHandler? VaultPurged;
+
     public event EventHandler? DesktopSettingsChanged;
+
     public event EventHandler? BackRequested;
 
     public SettingsView()
@@ -122,12 +127,15 @@ public partial class SettingsView : UserControl
         try
         {
             var groups = await _domainGroups.ListAsync();
-            _domainGroupRows = groups.Select(g => new DomainGroupRow
-            {
-                Id = g.Id,
-                Name = g.Name,
-                DomainsSummary = string.Join(", ", DomainEquivalenceService.ParseDomainsJson(g.DomainsJson))
-            }).ToList();
+            _domainGroupRows =
+            [
+                .. groups.Select(g => new DomainGroupRow
+                {
+                    Id = g.Id,
+                    Name = g.Name,
+                    DomainsSummary = string.Join(", ", DomainEquivalenceService.ParseDomainsJson(g.DomainsJson))
+                })
+            ];
             DomainGroupsList.ItemsSource = _domainGroupRows;
             DomainGroupsStatus.Text = _domainGroupRows.Count == 0
                 ? "No groups yet — add one for shared hosts across logins."
@@ -157,11 +165,14 @@ public partial class SettingsView : UserControl
             case int i:
                 id = i;
                 return true;
+
             case long l:
                 id = (int)l;
                 return true;
+
             case string s:
                 return int.TryParse(s, out id);
+
             default:
                 return int.TryParse(fe.Tag.ToString(), out id);
         }
@@ -218,7 +229,11 @@ public partial class SettingsView : UserControl
 
     private sealed class DomainGroupRow
     {
-        public int Id { get; set; }
+        public int Id
+        {
+            get; set;
+        }
+
         public string Name { get; set; } = "";
         public string DomainsSummary { get; set; } = "";
     }
@@ -700,9 +715,7 @@ public partial class SettingsView : UserControl
     {
         if (string.Equals(position, "Left", StringComparison.OrdinalIgnoreCase))
             return "Left";
-        if (string.Equals(position, "Right", StringComparison.OrdinalIgnoreCase))
-            return "Right";
-        return "None";
+        return string.Equals(position, "Right", StringComparison.OrdinalIgnoreCase) ? "Right" : "None";
     }
 
     private void Theme_Click(object sender, RoutedEventArgs e)
@@ -793,16 +806,13 @@ public partial class SettingsView : UserControl
             return;
         }
 
-        if (!credentials.YubiKeyEnabled && !credentials.HelloUnlockEnabled && _timeoutSeconds > 0)
-        {
-            if (!AppDialog.Confirm(
+        if (!credentials.YubiKeyEnabled && !credentials.HelloUnlockEnabled && _timeoutSeconds > 0 && !AppDialog.Confirm(
                 Window.GetWindow(this),
                 "Clearing the only unlock method will also turn auto-lock off. Continue?",
                 "Clear PIN",
                 confirmText: "Clear PIN",
                 kind: AppDialogKind.Confirm))
-                return;
-        }
+            return;
 
         try
         {
@@ -862,16 +872,13 @@ public partial class SettingsView : UserControl
             return;
         }
 
-        if (!credentials.PinEnabled && !credentials.HelloUnlockEnabled && _timeoutSeconds > 0)
-        {
-            if (!AppDialog.Confirm(
+        if (!credentials.PinEnabled && !credentials.HelloUnlockEnabled && _timeoutSeconds > 0 && !AppDialog.Confirm(
                 Window.GetWindow(this),
                 "Removing the only unlock method will also turn auto-lock off. Continue?",
                 "Remove YubiKey",
                 confirmText: "Remove",
                 kind: AppDialogKind.Confirm))
-                return;
-        }
+            return;
 
         try
         {
@@ -945,16 +952,13 @@ public partial class SettingsView : UserControl
             return;
         }
 
-        if (!credentials.PinEnabled && !credentials.YubiKeyEnabled && _timeoutSeconds > 0)
-        {
-            if (!AppDialog.Confirm(
+        if (!credentials.PinEnabled && !credentials.YubiKeyEnabled && _timeoutSeconds > 0 && !AppDialog.Confirm(
                 Window.GetWindow(this),
                 "Removing the only unlock method will also turn auto-lock off. Continue?",
                 "Remove Windows Hello",
                 confirmText: "Remove",
                 kind: AppDialogKind.Confirm))
-                return;
-        }
+            return;
 
         try
         {
@@ -1070,8 +1074,8 @@ public partial class SettingsView : UserControl
         var owner = Window.GetWindow(this);
         _busy = true;
         double restoreOpacity = 1;
-        double restoreLeft = double.NaN;
-        double restoreTop = double.NaN;
+        var restoreLeft = double.NaN;
+        var restoreTop = double.NaN;
         if (owner is not null)
         {
             restoreOpacity = owner.Opacity;
@@ -1211,27 +1215,35 @@ public partial class SettingsView : UserControl
         return new AuthenticatorExport
         {
             FormatVersion = AuthenticatorExport.CurrentFormatVersion,
-            Folders = folders.Select(folder => new FolderExport
-            {
-                Name = folder.Name,
-                Color = folder.Color
-            }).ToList(),
-            Accounts = accounts.Select(account => new AccountExport
-            {
-                ServiceName = account.ServiceName,
-                ServiceUrl = account.ServiceUrl,
-                Username = account.Username,
-                SecretKey = account.SecretKey,
-                Algorithm = account.Algorithm,
-                Digits = account.Digits,
-                Period = account.Period,
-                FolderName = account.Folder?.Name,
-                IsFavorite = account.IsFavorite,
-                BackupCodes = account.BackupCodes
-                    .Where(code => !code.IsDeleted)
-                    .Select(code => new BackupCodeExport { Code = code.Code, IsUsed = code.IsUsed })
-                    .ToList()
-            }).ToList()
+            Folders =
+            [
+                .. folders.Select(folder => new FolderExport
+                {
+                    Name = folder.Name,
+                    Color = folder.Color
+                })
+            ],
+            Accounts =
+            [
+                .. accounts.Select(account => new AccountExport
+                {
+                    ServiceName = account.ServiceName,
+                    ServiceUrl = account.ServiceUrl,
+                    Username = account.Username,
+                    SecretKey = account.SecretKey,
+                    Algorithm = account.Algorithm,
+                    Digits = account.Digits,
+                    Period = account.Period,
+                    FolderName = account.Folder?.Name,
+                    IsFavorite = account.IsFavorite,
+                    BackupCodes =
+                    [
+                        .. account.BackupCodes
+                            .Where(code => !code.IsDeleted)
+                            .Select(code => new BackupCodeExport { Code = code.Code, IsUsed = code.IsUsed })
+                    ]
+                })
+            ]
         };
     }
 
@@ -1265,10 +1277,7 @@ public partial class SettingsView : UserControl
         }
 
         var fromSource = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Authenticator.Browser"));
-        if (File.Exists(Path.Combine(fromSource, "manifest.json")))
-            return Path.GetFullPath(fromSource);
-
-        return null;
+        return File.Exists(Path.Combine(fromSource, "manifest.json")) ? Path.GetFullPath(fromSource) : null;
     }
 
     private void OpenBrowserExtensionFolder_Click(object sender, RoutedEventArgs e)

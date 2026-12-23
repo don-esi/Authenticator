@@ -1,4 +1,3 @@
-using System.Windows.Automation;
 using Microsoft.Win32;
 using OneOf;
 using PasswordManager.Common;
@@ -8,7 +7,7 @@ namespace Authenticator;
 
 public partial class ProviderConnectWindow : Window, IProviderMfaHost
 {
-    private readonly List<IVaultProvider> _providers = VaultProviderCatalog.CreateAll().ToList();
+    private readonly List<IVaultProvider> _providers = [.. VaultProviderCatalog.CreateAll()];
     private readonly ProviderDialogMode _mode;
     private readonly LastPassInteractiveUi _lastPassUi;
     private readonly CancellationTokenSource _connectCts = new();
@@ -16,8 +15,15 @@ public partial class ProviderConnectWindow : Window, IProviderMfaHost
     private bool _passwordRevealed;
     private ProviderMfaWindow? _openMfa;
 
-    public IVaultProvider? ResultProvider { get; private set; }
-    public int? ImportedCount { get; private set; }
+    public IVaultProvider? ResultProvider
+    {
+        get; private set;
+    }
+
+    public int? ImportedCount
+    {
+        get; private set;
+    }
 
     public ProviderConnectWindow(ProviderDialogMode mode)
     {
@@ -162,8 +168,7 @@ public partial class ProviderConnectWindow : Window, IProviderMfaHost
     {
         _connectCts.Cancel();
         CloseOpenMfa();
-        if (DialogResult is null)
-            DialogResult = false;
+        DialogResult ??= false;
         if (IsLoaded)
             Close();
     }

@@ -5,11 +5,11 @@ namespace Authenticator;
 /// </summary>
 public partial class VaultItemCardWindow : Window
 {
-    private static readonly Dictionary<Guid, VaultItemCardWindow> OpenCards = new();
+    private static readonly Dictionary<Guid, VaultItemCardWindow> OpenCards = [];
 
     private readonly VaultItemService _vault = new();
     private readonly Action? _onChanged;
-    private Guid _itemId;
+    private readonly Guid _itemId;
     private VaultItem? _item;
     private bool _favorite;
 
@@ -209,25 +209,25 @@ public partial class VaultItemCardWindow : Window
             ToolTip = tip,
             Padding = new Thickness(6, 4, 6, 4),
             MinWidth = 32,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        btn.Content = new TextBlock
-        {
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 14,
-            Foreground = TryFindResource("SecondaryTextBrush") as Brush ?? Brushes.Gray,
-            Text = glyph,
-            HorizontalAlignment = HorizontalAlignment.Center
+            VerticalAlignment = VerticalAlignment.Center,
+            Content = new TextBlock
+            {
+                FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                FontSize = 14,
+                Foreground = TryFindResource("SecondaryTextBrush") as Brush ?? Brushes.Gray,
+                Text = glyph,
+                HorizontalAlignment = HorizontalAlignment.Center
+            }
         };
         return btn;
     }
 
     private static bool IsOpenableUrl(VaultCardField field)
     {
-        if (!(field.Label.Equals("URL", StringComparison.OrdinalIgnoreCase) ||
-              field.Label.Equals("Website", StringComparison.OrdinalIgnoreCase)))
-            return false;
-        return !string.IsNullOrWhiteSpace(field.Value) &&
+        return !(field.Label.Equals("URL", StringComparison.OrdinalIgnoreCase) ||
+              field.Label.Equals("Website", StringComparison.OrdinalIgnoreCase))
+            ? false
+            : !string.IsNullOrWhiteSpace(field.Value) &&
                !VaultSecureNotePayload.IsSentinelUrl(field.Value);
     }
 

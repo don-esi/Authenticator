@@ -88,7 +88,7 @@ public static class VaultItemDisplay
     }
 
     public static List<VaultCardField> BuildCardFields(VaultItem item) =>
-        BuildCardModel(item).Sections.SelectMany(s => s.Fields).ToList();
+        [.. BuildCardModel(item).Sections.SelectMany(s => s.Fields)];
 
     public static string FormatFieldValue(string? label, string? raw)
     {
