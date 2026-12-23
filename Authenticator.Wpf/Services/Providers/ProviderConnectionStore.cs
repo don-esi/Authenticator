@@ -81,7 +81,7 @@ public sealed class ProviderConnectionStore
 
         if (!File.Exists(_path))
         {
-            _cached = new List<ProviderConnectionRecord>();
+            _cached = [];
             return;
         }
 
@@ -91,12 +91,12 @@ public sealed class ProviderConnectionStore
             var jsonBytes = ProtectedData.Unprotect(protectedBytes, optionalEntropy: null, DataProtectionScope.CurrentUser);
             var json = Encoding.UTF8.GetString(jsonBytes);
             _cached = JsonSerializer.Deserialize<List<ProviderConnectionRecord>>(json, JsonOptions)
-                      ?? new List<ProviderConnectionRecord>();
+                      ?? [];
         }
         catch (Exception ex)
         {
             LoggingConfiguration.LogException(ex, "Failed to load provider-connections.bin.", nameof(ProviderConnectionStore));
-            _cached = new List<ProviderConnectionRecord>();
+            _cached = [];
         }
     }
 
@@ -104,7 +104,7 @@ public sealed class ProviderConnectionStore
     {
         try
         {
-            var json = JsonSerializer.Serialize(_cached ?? new List<ProviderConnectionRecord>(), JsonOptions);
+            var json = JsonSerializer.Serialize(_cached ?? [], JsonOptions);
             var jsonBytes = Encoding.UTF8.GetBytes(json);
             var protectedBytes = ProtectedData.Protect(jsonBytes, optionalEntropy: null, DataProtectionScope.CurrentUser);
             File.WriteAllBytes(_path, protectedBytes);

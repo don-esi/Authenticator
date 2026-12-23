@@ -4,7 +4,7 @@ public partial class ReconcileHistoryWindow : Window
 {
     private readonly Guid? _itemId;
     private readonly ReconcileHistoryService _history = new();
-    private readonly ObservableCollection<HistoryRow> _rows = new();
+    private readonly ObservableCollection<HistoryRow> _rows = [];
 
     /// <param name="itemId">When set, lists history for one vault item; otherwise global recent.</param>
     public ReconcileHistoryWindow(Guid? itemId = null, string? itemTitle = null)

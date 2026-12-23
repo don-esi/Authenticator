@@ -12,7 +12,7 @@ public partial class CodesView : UserControl
     private readonly DispatcherTimer _codeTimer;
     private readonly DispatcherTimer _progressTimer;
     private readonly DispatcherTimer _toastTimer;
-    private readonly ObservableCollection<AccountCardRow> _rows = new();
+    private readonly ObservableCollection<AccountCardRow> _rows = [];
     private List<Account> _accounts = [];
     private List<Folder> _folders = [];
     private int? _folderId;

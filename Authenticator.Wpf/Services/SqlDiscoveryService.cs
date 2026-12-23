@@ -140,7 +140,7 @@ public sealed class SqlDiscoveryService : IDisposable
         }
 
         LoggingConfiguration.LogInfo($"SQL discovery found {found.Count} host(s).", nameof(SqlDiscoveryService));
-        return found.Values.ToList();
+        return [.. found.Values];
     }
 
     public void Dispose()

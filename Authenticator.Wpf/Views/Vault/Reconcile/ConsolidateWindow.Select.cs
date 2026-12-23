@@ -1,5 +1,3 @@
-using System.Windows.Controls.Primitives;
-
 namespace Authenticator;
 
 public partial class ConsolidateWindow
@@ -37,13 +35,13 @@ public partial class ConsolidateWindow
         {
             await RunAutomergeAsync(
                 auto.Id,
-                selected.Where(r => r.Id != auto.Id).Select(r => r.Id).ToList());
+                [.. selected.Where(r => r.Id != auto.Id).Select(r => r.Id)]);
             return;
         }
 
         var survivor = PickSurvivor(selected);
         if (survivor is null) return;
-        await RunMergeAsync(survivor.Id, selected.Where(r => r.Id != survivor.Id).Select(r => r.Id).ToList());
+        await RunMergeAsync(survivor.Id, [.. selected.Where(r => r.Id != survivor.Id).Select(r => r.Id)]);
     }
 
     private async void SelectEdit_Click(object sender, RoutedEventArgs e)
@@ -150,10 +148,15 @@ public partial class ConsolidateWindow
         grid.Children.Add(hint); grid.Children.Add(list); grid.Children.Add(buttons);
         var win = new Window
         {
-            Title = "Choose survivor", Owner = this, Width = 420, Height = 360,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false,
+            Title = "Choose survivor",
+            Owner = this,
+            Width = 420,
+            Height = 360,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ShowInTaskbar = false,
             Background = (Brush)FindResource("PageBackgroundBrush"),
-            Foreground = (Brush)FindResource("PrimaryTextBrush"), Content = grid
+            Foreground = (Brush)FindResource("PrimaryTextBrush"),
+            Content = grid
         };
         SyncfusionBootstrap.ApplyTo(win);
         var ok = false;
@@ -412,8 +415,7 @@ public partial class ConsolidateWindow
         try
         {
             // Only set once; a second assign (e.g. IsCancel) throws and can wedge the dispatcher.
-            if (DialogResult is null)
-                DialogResult = _changedAny;
+            DialogResult ??= _changedAny;
         }
         catch (InvalidOperationException)
         {
@@ -432,7 +434,11 @@ public partial class ConsolidateWindow
 
     private sealed class SelectRow
     {
-        public Guid Id { get; init; }
+        public Guid Id
+        {
+            get; init;
+        }
+
         public string Title { get; init; } = "";
         public string Username { get; init; } = "";
         public string PasswordPlain { get; init; } = "";
@@ -442,11 +448,26 @@ public partial class ConsolidateWindow
         public string CreatedDisplay { get; init; } = "";
         public string UpdatedDisplay { get; init; } = "";
         public string Suggestion { get; set; } = "";
-        public bool IsSuggestedSurvivor { get; set; }
-        public int LinkCount { get; init; }
-        public DateTime CreatedAt { get; init; }
-        public DateTime? ModifiedAt { get; init; }
-        public string Label => $"{Title}  ·  {Username}  ·  {Host}  ({LinkCount} link{(LinkCount == 1 ? "" : "s")})";
+
+        public bool IsSuggestedSurvivor
+        {
+            get; set;
+        }
+
+        public int LinkCount
+        {
+            get; init;
+        }
+
+        public DateTime CreatedAt
+        {
+            get; init;
+        }
+
+        public DateTime? ModifiedAt
+        {
+            get; init;
+        }
 
         public static SelectRow From(VaultItem item, bool showPasswords)
         {

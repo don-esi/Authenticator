@@ -15,9 +15,9 @@ public partial class VaultView
 
     private readonly VaultItemService _vault = new();
     private readonly VaultUiPreferences _uiPrefs = new();
-    private ObservableCollection<VaultRow> _rows = new();
-    private ObservableCollection<VaultRow> _allRowsView = new();
-    private List<VaultItem> _all = new();
+    private ObservableCollection<VaultRow> _rows = [];
+    private ObservableCollection<VaultRow> _allRowsView = [];
+    private List<VaultItem> _all = [];
     private Dictionary<Guid, VaultRow> _rowById = new();
     private Dictionary<Guid, string>? _passwordIndex;
     private VaultFilterMode _filter = VaultFilterMode.All;
@@ -26,7 +26,7 @@ public partial class VaultView
     /// <summary>Groups start collapsed; only keys the user expands are kept here.</summary>
     private readonly HashSet<string> _expandedGroups = new(StringComparer.OrdinalIgnoreCase);
     private string? _autoFilter;
-    private IReadOnlyList<string> _autoMatchTerms = Array.Empty<string>();
+    private IReadOnlyList<string> _autoMatchTerms = [];
     private string? _capturedHost;
     private DomainEquivalenceSnapshot? _domainEquivalence;
     private IntPtr _foregroundHwnd;
@@ -86,7 +86,7 @@ public partial class VaultView
                 _capturedHost = host;
                 _autoFilter = host;
                 if (!string.IsNullOrWhiteSpace(host))
-                    _autoMatchTerms = new[] { host };
+                    _autoMatchTerms = [host];
                 UpdateFilterHint();
                 if (_filter == VaultFilterMode.Relevant)
                     ApplyFilter();
@@ -125,7 +125,7 @@ public partial class VaultView
             _all = await _vault.GetItemsAsync(favoritesOnly: false, revealSecrets: false);
             var rows = _all.Select(VaultRow.From).ToList();
             _rowById = rows.ToDictionary(r => r.Id);
-            _allRowsView = new ObservableCollection<VaultRow>(rows);
+            _allRowsView = [.. rows];
             await ApplyFilterAsync();
             // Conflict hash compare is expensive — kick a lazy background scan when providers are live.
             // Skip when vault is empty or only one provider is linked (clean single-store import).
@@ -149,9 +149,9 @@ public partial class VaultView
         {
             CloseOpenSlide();
             _passwordIndex = null;
-            _all = new List<VaultItem>();
+            _all = [];
             _rowById = new Dictionary<Guid, VaultRow>();
-            _allRowsView = new ObservableCollection<VaultRow>();
+            _allRowsView = [];
             SelectFilter(VaultFilterMode.All, reload: false);
             UpdateConflictsChip();
             ItemsList.ItemsSource = Array.Empty<object>();

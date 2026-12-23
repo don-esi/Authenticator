@@ -15,7 +15,7 @@ public sealed class VaultPushResult
     public int Failed { get; set; }
     public int LinkCount { get; set; }
     public bool Attempted => LinkCount > 0;
-    public List<string> Messages { get; } = new();
+    public List<string> Messages { get; } = [];
 }
 
 /// <summary>Per-field source for consolidate merge (single id, multi-id join, or direct edit override).</summary>
@@ -74,7 +74,7 @@ public sealed class MergeFieldSelection
             return true;
         }
 
-        ids = Array.Empty<Guid>();
+        ids = [];
         return false;
     }
 }
@@ -89,7 +89,7 @@ public sealed class VaultMergeResult
     public int OriginsCreated { get; set; }
     public string? CanonicalPath { get; set; }
     public VaultPushResult? Push { get; set; }
-    public List<string> Messages { get; } = new();
+    public List<string> Messages { get; } = [];
 }
 
 public sealed class VaultDeleteEverywhereResult
@@ -98,7 +98,7 @@ public sealed class VaultDeleteEverywhereResult
     public int ProvidersDeleted { get; set; }
     public int ProvidersFailed { get; set; }
     public int ProvidersSkipped { get; set; }
-    public List<string> Messages { get; } = new();
+    public List<string> Messages { get; } = [];
 }
 
 public sealed class ConsolidateSuggestGroup
@@ -106,7 +106,7 @@ public sealed class ConsolidateSuggestGroup
     public string Key { get; init; } = "";
     public string Label { get; init; } = "";
     public bool IsExactHost { get; init; }
-    public List<VaultItem> Items { get; init; } = new();
+    public List<VaultItem> Items { get; init; } = [];
 }
 
 /// <summary>Resolved automerge fields for Suggested result card / preview dialog.</summary>

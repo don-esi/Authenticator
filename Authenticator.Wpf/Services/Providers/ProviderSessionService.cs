@@ -34,7 +34,7 @@ public sealed class ProviderSessionService
         get
         {
             lock (_gate)
-                return _live.Values.Where(p => p.IsConnected).ToList();
+                return [.. _live.Values.Where(p => p.IsConnected)];
         }
     }
 
@@ -233,7 +233,7 @@ public sealed class ProviderSessionService
             // Still refresh from live when connected so Diff is current.
         }
 
-        IReadOnlyList<ProviderEntry> entries = Array.Empty<ProviderEntry>();
+        IReadOnlyList<ProviderEntry> entries = [];
         try
         {
             var provider = await EnsureConnectedAsync(providerId, ct);

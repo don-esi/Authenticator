@@ -1,26 +1,41 @@
 using System.Text.Json.Serialization;
 using KeePassLib;
 using KeePassLib.Keys;
-using KeePassLib.Serialization;
 using KeePassLib.Security;
+using KeePassLib.Serialization;
 
 namespace Authenticator.Services.Providers;
 
 internal abstract class MemoryVaultProvider : IVaultProvider
 {
-    private List<ProviderEntry> _entries = new();
+    private List<ProviderEntry> _entries = [];
 
-    public abstract string ProviderId { get; }
-    public abstract string DisplayName { get; }
-    public abstract ProviderCapabilities Capabilities { get; }
-    public bool IsConnected { get; protected set; }
+    public abstract string ProviderId
+    {
+        get;
+    }
+
+    public abstract string DisplayName
+    {
+        get;
+    }
+
+    public abstract ProviderCapabilities Capabilities
+    {
+        get;
+    }
+
+    public bool IsConnected
+    {
+        get; protected set;
+    }
 
     public abstract Task ConnectAsync(ProviderConnectRequest request, CancellationToken ct = default);
 
     public virtual void Disconnect()
     {
         IsConnected = false;
-        _entries = new();
+        _entries = [];
     }
 
     public Task<IReadOnlyList<ProviderEntry>> ListEntriesAsync(CancellationToken ct = default)
@@ -114,7 +129,7 @@ internal abstract class MemoryVaultProvider : IVaultProvider
 
     protected void SetEntries(IEnumerable<ProviderEntry> entries)
     {
-        _entries = entries.ToList();
+        _entries = [.. entries];
         IsConnected = true;
     }
 
@@ -151,7 +166,6 @@ internal abstract class MemoryVaultProvider : IVaultProvider
         VaultSecureNotePayload.NormalizeProviderEntry(entry);
         return entry;
     }
-
 }
 
 internal sealed class KeePassVaultProvider : MemoryVaultProvider
@@ -161,7 +175,11 @@ internal sealed class KeePassVaultProvider : MemoryVaultProvider
 
     public override string ProviderId => "KeePass";
     public override string DisplayName => "KeePass";
-    public override ProviderCapabilities Capabilities { get; } = new()
+
+    public override ProviderCapabilities Capabilities
+    {
+        get;
+    } = new()
     {
         RequiresFilePath = true,
         SupportsSecureNotes = true,
@@ -320,7 +338,7 @@ internal sealed class KeePassVaultProvider : MemoryVaultProvider
             return _db.RootGroup;
 
         // FindCreateSubTree creates missing groups; separators match Path we emit with '/'.
-        return _db.RootGroup.FindCreateSubTree(normalized, new[] { '/', '\\' }, true)
+        return _db.RootGroup.FindCreateSubTree(normalized, ['/', '\\'], true)
                ?? _db.RootGroup;
     }
 
@@ -418,14 +436,14 @@ internal sealed class KeePassVaultProvider : MemoryVaultProvider
 
     private static DateTime? ToUtc(DateTime value)
     {
-        if (value == default || value.Year < 1980)
-            return null;
-        return value.Kind switch
-        {
-            DateTimeKind.Utc => value,
-            DateTimeKind.Local => value.ToUniversalTime(),
-            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
-        };
+        return value == default || value.Year < 1980
+            ? null
+            : value.Kind switch
+            {
+                DateTimeKind.Utc => value,
+                DateTimeKind.Local => value.ToUniversalTime(),
+                _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+            };
     }
 
     private static string BuildPath(PwEntry entry)
@@ -447,10 +465,9 @@ internal sealed class KeePassVaultProvider : MemoryVaultProvider
     private static PwUuid ParseUuid(string hex)
     {
         var cleaned = hex.Trim().Replace("-", "", StringComparison.Ordinal);
-        if (cleaned.Length != 32 || !cleaned.All(Uri.IsHexDigit))
-            throw new ArgumentException($"Invalid KeePass origin id '{hex}'.", nameof(hex));
-
-        return new PwUuid(Convert.FromHexString(cleaned));
+        return cleaned.Length != 32 || !cleaned.All(Uri.IsHexDigit)
+            ? throw new ArgumentException($"Invalid KeePass origin id '{hex}'.", nameof(hex))
+            : new PwUuid(Convert.FromHexString(cleaned));
     }
 }
 
@@ -458,7 +475,11 @@ internal sealed class OpVaultProvider : MemoryVaultProvider
 {
     public override string ProviderId => "OpVault";
     public override string DisplayName => "1Password OpVault";
-    public override ProviderCapabilities Capabilities { get; } = new()
+
+    public override ProviderCapabilities Capabilities
+    {
+        get;
+    } = new()
     {
         RequiresFilePath = true,
         SupportsSecureNotes = true,
@@ -490,7 +511,11 @@ internal sealed class LastPassVaultProvider : MemoryVaultProvider
 
     public override string ProviderId => "LastPass";
     public override string DisplayName => "LastPass";
-    public override ProviderCapabilities Capabilities { get; } = new()
+
+    public override ProviderCapabilities Capabilities
+    {
+        get;
+    } = new()
     {
         RequiresUsername = true,
         SupportsFavorites = true,
@@ -501,7 +526,7 @@ internal sealed class LastPassVaultProvider : MemoryVaultProvider
         SupportsCreate = true
     };
 
-    public override async Task ConnectAsync(ProviderConnectRequest request, CancellationToken ct = default)
+    public async override Task ConnectAsync(ProviderConnectRequest request, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Username);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.Password);
@@ -568,7 +593,7 @@ internal sealed class LastPassVaultProvider : MemoryVaultProvider
         base.Disconnect();
     }
 
-    public override async Task UpdateEntryAsync(ProviderEntry entry, CancellationToken ct = default)
+    public async override Task UpdateEntryAsync(ProviderEntry entry, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
         if (string.IsNullOrWhiteSpace(entry.ExternalId))
@@ -605,7 +630,7 @@ internal sealed class LastPassVaultProvider : MemoryVaultProvider
             nameof(LastPassVaultProvider));
     }
 
-    public override async Task DeleteEntryAsync(string externalId, CancellationToken ct = default)
+    public async override Task DeleteEntryAsync(string externalId, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(externalId))
             throw new ArgumentException("Origin store id is required.", nameof(externalId));
@@ -625,7 +650,7 @@ internal sealed class LastPassVaultProvider : MemoryVaultProvider
             nameof(LastPassVaultProvider));
     }
 
-    public override async Task<string> CreateEntryAsync(ProviderEntry entry, CancellationToken ct = default)
+    public async override Task<string> CreateEntryAsync(ProviderEntry entry, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
 
@@ -666,7 +691,7 @@ internal sealed class LastPassVaultProvider : MemoryVaultProvider
 }
 
 /// <summary>Forwards PasswordManager LastPass logs into Authenticator Serilog (secrets censored upstream).</summary>
-file sealed class AuthenticatorLastPassLogger : PasswordManager.Common.ISecureLogger
+internal sealed class AuthenticatorLastPassLogger : PasswordManager.Common.ISecureLogger
 {
     public void Log(PasswordManager.Common.LogEntry entry) =>
         LoggingConfiguration.LogInfo($"[{entry.Tag}] {entry.Message}", "LastPass");
@@ -675,7 +700,10 @@ file sealed class AuthenticatorLastPassLogger : PasswordManager.Common.ISecureLo
 /// <summary>Cloud providers that need interactive MFA: façade present; connect stores credential probe result or fails clearly.</summary>
 internal abstract class CloudStubProvider : MemoryVaultProvider
 {
-    public override ProviderCapabilities Capabilities { get; } = new()
+    public override ProviderCapabilities Capabilities
+    {
+        get;
+    } = new()
     {
         RequiresUsername = true,
         SupportsSecureNotes = true,
@@ -693,7 +721,7 @@ internal abstract class CloudStubProvider : MemoryVaultProvider
                 PropertyNameCaseInsensitive = true,
                 Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
             };
-            var entries = JsonSerializer.Deserialize<List<ProviderEntry>>(json, options) ?? new();
+            var entries = JsonSerializer.Deserialize<List<ProviderEntry>>(json, options) ?? [];
             foreach (var entry in entries)
                 ProviderItemTypes.EnrichFromFields(entry);
             SetEntries(entries);

@@ -1,5 +1,3 @@
-using System.Windows.Automation;
-
 namespace Authenticator;
 
 public partial class VaultItemEditWindow : Window
@@ -7,13 +5,13 @@ public partial class VaultItemEditWindow : Window
     private readonly VaultItem _item;
     private readonly VaultItemService _vault = new();
     private readonly bool _isNew;
-    private readonly Dictionary<string, TextBox> _typedFieldBoxes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, TextBox> _typedFieldBoxes = [with(StringComparer.OrdinalIgnoreCase)];
     private bool _passwordRevealed;
     private bool _passwordLoaded;
     private bool _passwordTouched;
     private bool _hasStoredPassword;
     private string? _sealedPassword;
-    private bool _suppressTypeChange;
+    private readonly bool _suppressTypeChange;
 
     public VaultItemEditWindow(VaultItem item, bool isNew = false)
     {
@@ -103,7 +101,7 @@ public partial class VaultItemEditWindow : Window
     {
         var loginish = VaultSecureNotePayload.UsesLoginCredentialPanel(type);
         var isLogin = type == VaultItemType.Login;
-        var showTyped = type != VaultItemType.Login && type != VaultItemType.SecureNote
+        var showTyped = (type != VaultItemType.Login && type != VaultItemType.SecureNote)
                         || TypedFieldsHost.Children.Count > 0;
 
         LoginFieldsPanel.Visibility = loginish || isLogin ? Visibility.Visible : Visibility.Collapsed;
@@ -325,15 +323,9 @@ public partial class VaultItemEditWindow : Window
         _item.IsFavorite = FavoriteCheck.IsChecked == true;
         _item.AllowAutoFill = _item.ItemType == VaultItemType.Login && AutoFillCheck.IsChecked == true;
         _item.AllowAutoLogin = _item.AllowAutoFill && AutoLoginCheck.IsChecked == true;
-        if (int.TryParse(LinkedBox.Text.Trim(), out var linked))
-            _item.LinkedAccountId = linked;
-        else
-            _item.LinkedAccountId = null;
+        _item.LinkedAccountId = int.TryParse(LinkedBox.Text.Trim(), out var linked) ? linked : null;
 
-        if (_isNew || _passwordTouched || _passwordLoaded)
-            _item.Password = _passwordRevealed ? PassPlain.Text : PassMasked.Password;
-        else
-            _item.Password = _sealedPassword;
+        _item.Password = _isNew || _passwordTouched || _passwordLoaded ? _passwordRevealed ? PassPlain.Text : PassMasked.Password : _sealedPassword;
 
         if (_item.ItemType == VaultItemType.Login)
             _item.PayloadJson = null;
@@ -361,12 +353,12 @@ public partial class VaultItemEditWindow : Window
                     : "";
                 if (push.Failed > 0 || push.Skipped > 0 || push.Updated == 0)
                 {
-                AppDialog.Alert(
-                    this,
-                    $"Saved to Shared. Updated {push.Updated} connected source(s); " +
-                    $"{push.Skipped} skipped, {push.Failed} failed.{detail}",
-                    "Vault",
-                    push.Failed > 0 ? AppDialogKind.Warning : AppDialogKind.Info);
+                    AppDialog.Alert(
+                        this,
+                        $"Saved to Shared. Updated {push.Updated} connected source(s); " +
+                        $"{push.Skipped} skipped, {push.Failed} failed.{detail}",
+                        "Vault",
+                        push.Failed > 0 ? AppDialogKind.Warning : AppDialogKind.Info);
                 }
             }
         }

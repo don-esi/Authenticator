@@ -10,7 +10,7 @@ public sealed class ForegroundWindowInfo
     /// <summary>Short label for the Relevant filter hint UI.</summary>
     public string? UrlHint { get; init; }
     /// <summary>Tokens used for partial Relevant matching (hosts, app names, title words).</summary>
-    public IReadOnlyList<string> MatchTerms { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> MatchTerms { get; init; } = [];
     /// <summary>Raw URL from the browser address bar (UIA), when available.</summary>
     public string? CapturedUrl { get; init; }
     /// <summary>Normalized host from <see cref="CapturedUrl"/>; required for autofill.</summary>
@@ -24,28 +24,32 @@ public sealed class ForegroundWindowMonitor : IDisposable
 {
     public static ForegroundWindowMonitor Instance { get; } = new();
 
-    private static readonly HashSet<string> BrowserProcesses = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> BrowserProcesses =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "chrome", "msedge", "msedgewebview2", "firefox", "brave", "opera", "opera_gx",
         "vivaldi", "safari", "iexplore", "chromium", "waterfox", "librewolf"
-    };
+    ];
 
-    private static readonly HashSet<string> BrowserTitleSuffixes = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> BrowserTitleSuffixes =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "Google Chrome", "Microsoft Edge", "Firefox", "Mozilla Firefox", "Brave", "Opera",
         "Opera GX", "Vivaldi", "Safari", "Internet Explorer", "Chromium", "Arc"
-    };
+    ];
 
-    private static readonly HashSet<string> GenericTitleSegments = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> GenericTitleSegments =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "sign in", "sign-in", "signin", "log in", "log-in", "login", "log on", "logon",
         "new tab", "new window", "home", "welcome", "untitled", "loading",
         "create account", "register", "authentication", "verify", "verification",
         "account", "accounts", "my account", "your account"
-    };
+    ];
 
-    private static readonly HashSet<string> NoiseTokens = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> NoiseTokens =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "sign", "login", "log", "in", "on", "the", "and", "for", "your", "my", "our",
         "new", "tab", "window", "home", "page", "http", "https", "www", "com", "org",
         "net", "io", "co", "uk", "us", "app", "apps", "web", "site", "portal",
@@ -56,7 +60,7 @@ public sealed class ForegroundWindowMonitor : IDisposable
         "viewer", "editor", "client", "server", "service", "services", "desktop", "system",
         "settings", "options", "properties", "dialog", "form", "free", "pro", "plus",
         "online", "official", "password", "passwords", "secure", "security"
-    };
+    ];
 
     /// <summary>Tokens too generic to count as a relevance hit by themselves.</summary>
     public static bool IsWeakToken(string token) =>
@@ -64,10 +68,11 @@ public sealed class ForegroundWindowMonitor : IDisposable
         token.Length < 4 ||
         NoiseTokens.Contains(token);
 
-    private static readonly HashSet<string> SelfProcesses = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> SelfProcesses =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "Authenticator", "Authenticator.Wpf"
-    };
+    ];
 
     private readonly DispatcherTimer _timer;
     private ForegroundWindowInfo? _last;

@@ -17,7 +17,7 @@ public partial class ConsolidateWindow
                     Key = g.Key,
                     Label = g.Label,
                     IsExactHost = g.IsExactHost,
-                    Items = g.Items.Where(i => idSet.Contains(i.Id)).ToList()
+                    Items = [.. g.Items.Where(i => idSet.Contains(i.Id))]
                 })
                 .Where(g => g.Items.Count >= 2)
                 .ToList());

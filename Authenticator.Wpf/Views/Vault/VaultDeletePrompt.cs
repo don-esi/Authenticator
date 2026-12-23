@@ -4,7 +4,7 @@ namespace Authenticator;
 public sealed class VaultDeleteChoice
 {
     public bool DeleteVault { get; init; }
-    public IReadOnlyList<string> ProviderIds { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> ProviderIds { get; init; } = [];
 }
 
 /// <summary>
@@ -127,7 +127,7 @@ public static class VaultDeletePrompt
                 result = new VaultDeleteChoice
                 {
                     DeleteVault = true,
-                    ProviderIds = providers.Select(p => p.Id).ToList()
+                    ProviderIds = [.. providers.Select(p => p.Id)]
                 };
                 win.Close();
                 return;
@@ -162,16 +162,18 @@ public static class VaultDeletePrompt
     public static IReadOnlyList<(string Id, string DisplayName)> ProvidersFrom(VaultItem? item)
     {
         if (item is null)
-            return Array.Empty<(string, string)>();
+            return [];
 
-        return (item.ExternalLinks ?? Array.Empty<ExternalLink>())
+        return
+        [
+            .. (item.ExternalLinks ?? Array.Empty<ExternalLink>())
             .Where(l => !string.IsNullOrWhiteSpace(l.Provider) &&
                         !string.Equals(l.Provider, "Shared", StringComparison.OrdinalIgnoreCase))
             .Select(l => l.Provider.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
             .Select(id => (id, DisplayName(id)))
-            .ToList();
+        ];
     }
 
     public static string DisplayName(string providerId) =>

@@ -76,9 +76,9 @@ public sealed class VaultRow : INotifyPropertyChanged
     public string GroupKey { get; set; } = "";
     /// <summary>Lowercased title/username/host/url blob for partial relevance matching.</summary>
     public string MatchBlob { get; set; } = "";
-    public string[] MatchTokens { get; set; } = Array.Empty<string>();
+    public string[] MatchTokens { get; set; } = [];
     /// <summary>Provider ids with <c>ExternalLink.IsMismatch</c> for this row.</summary>
-    public string[] MismatchProviders { get; set; } = Array.Empty<string>();
+    public string[] MismatchProviders { get; set; } = [];
     public bool AllowAutoFill { get; set; }
     public bool AllowAutoLogin { get; set; }
     /// <summary>Transient domain match score for Relevant filter (0–100).</summary>
@@ -201,7 +201,7 @@ public sealed class VaultRow : INotifyPropertyChanged
             .Where(l => l.IsMismatch && !string.IsNullOrWhiteSpace(l.Provider))
             .Select(l => l.Provider)
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray() ?? Array.Empty<string>();
+            .ToArray() ?? [];
         var hasMismatch = item.HasMismatch || mismatchProviders.Length > 0;
         return new VaultRow
         {
@@ -216,7 +216,7 @@ public sealed class VaultRow : INotifyPropertyChanged
             Url = item.Url,
             EquivalentDomains = item.EquivalentDomains,
             MatchBlob = blob,
-            MatchTokens = tokens.ToArray(),
+            MatchTokens = [.. tokens],
             MismatchProviders = mismatchProviders,
             IsFavorite = item.IsFavorite,
             AllowAutoFill = item.AllowAutoFill,

@@ -5,15 +5,16 @@ namespace Authenticator.Services;
 /// </summary>
 public static class VaultDomain
 {
-    private static readonly HashSet<string> MultiPartTlds = new(StringComparer.OrdinalIgnoreCase)
-    {
+    private static readonly HashSet<string> MultiPartTlds =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
         "co.uk", "org.uk", "ac.uk", "gov.uk",
         "co.jp", "ne.jp", "or.jp",
         "com.au", "net.au", "org.au",
         "co.nz", "org.nz",
         "com.br", "com.mx", "com.ar",
         "co.in", "com.tw", "com.hk", "com.sg"
-    };
+    ];
 
     /// <summary>
     /// Normalize a URL or host to lowercase host (strip www.) + non-default port when present.
@@ -122,9 +123,9 @@ public static class VaultDomain
     public static IReadOnlyList<string> ParseDomainList(string? text)
     {
         if (string.IsNullOrWhiteSpace(text))
-            return Array.Empty<string>();
+            return [];
 
-        var parts = text.Split(new[] { '\r', '\n', ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var parts = text.Split(['\r', '\n', ',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return NormalizeDomainList(parts);
     }
 
@@ -190,13 +191,13 @@ public static class VaultDomain
 /// <summary>Immutable host-group lookup used by <see cref="VaultDomain"/> scoring.</summary>
 public sealed class DomainEquivalenceSnapshot
 {
-    public static DomainEquivalenceSnapshot Empty { get; } = new(Array.Empty<HashSet<string>>());
+    public static DomainEquivalenceSnapshot Empty { get; } = new([]);
 
     private readonly List<HashSet<string>> _groups;
 
     public DomainEquivalenceSnapshot(IEnumerable<HashSet<string>> groups)
     {
-        _groups = groups.ToList();
+        _groups = [.. groups];
     }
 
     public bool AreEquivalent(string? a, string? b)

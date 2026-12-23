@@ -86,9 +86,9 @@ public partial class VaultView
         List<VaultRow> nextList;
         if (_filter == VaultFilterMode.Recents ||
             (_filter == VaultFilterMode.Relevant && !string.IsNullOrWhiteSpace(_capturedHost)))
-            nextList = rows.ToList();
+            nextList = [.. rows];
         else
-            nextList = SortRows(rows).ToList();
+            nextList = [.. SortRows(rows)];
 
         BindRows(nextList);
     }
@@ -135,7 +135,7 @@ public partial class VaultView
                 return;
             }
 
-            _rows = new ObservableCollection<VaultRow>(nextList);
+            _rows = [.. nextList];
             ItemsList.ItemsSource = null;
             ItemsList.ItemsSource = _rows;
             return;
@@ -146,7 +146,7 @@ public partial class VaultView
 
         // Recents: keep last-used order inside each group; other chips use the sort menu.
         nextList = GroupThenSort(nextList, preserveItemOrder: _filter == VaultFilterMode.Recents);
-        _rows = new ObservableCollection<VaultRow>(nextList);
+        _rows = [.. nextList];
 
         // Flat headers + rows — CollectionView GroupStyle breaks virtualized ScrollViewer extent.
         ItemsList.ItemsSource = BuildGroupedFlatList(nextList);
@@ -238,7 +238,7 @@ public partial class VaultView
             : string.IsNullOrWhiteSpace(_autoFilter) ? Array.Empty<string>() : new[] { _autoFilter! };
         var terms = ForegroundWindowMonitor.StrongMatchTerms(raw);
         if (terms.Count == 0)
-            return Array.Empty<VaultRow>();
+            return [];
 
         foreach (var row in _allRowsView)
             row.DomainScore = 0;

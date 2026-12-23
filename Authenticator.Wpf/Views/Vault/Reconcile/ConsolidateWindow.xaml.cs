@@ -7,18 +7,18 @@ public partial class ConsolidateWindow
     private readonly VaultItemService _vault = new();
     private readonly VaultImportService _import = new();
     private readonly VaultUiPreferences _uiPrefs = new();
-    private List<VaultItem> _items = new();
+    private List<VaultItem> _items = [];
     private VaultConsolidateMode _mode = VaultConsolidateMode.Suggested;
     private bool _suppressModeToggle;
     private bool _changedAny;
     private bool _closing;
     private Guid? _dragSourceId;
     private bool _showPasswords;
-    private readonly HashSet<TextBox> _passwordBoxes = new();
+    private readonly HashSet<TextBox> _passwordBoxes = [];
     private readonly HashSet<string> _providerFilter = new(StringComparer.OrdinalIgnoreCase);
     private string _sortField = "Title";
     private ListSortDirection _sortDir = ListSortDirection.Ascending;
-    private List<SelectRow> _selectRows = new();
+    private List<SelectRow> _selectRows = [];
     private int _loadGeneration;
     private int _surfaceGeneration;
     private const int CardBuildBatchSize = 8;
@@ -387,7 +387,7 @@ public partial class ConsolidateWindow
             filtered = filtered.Where(i =>
                 (i.ExternalLinks ?? Array.Empty<ExternalLink>()).Any(l =>
                     !string.IsNullOrWhiteSpace(l.Provider) && _providerFilter.Contains(l.Provider)));
-        return filtered.ToList();
+        return [.. filtered];
     }
 
     private bool IsSurfaceStale(int gen) =>
